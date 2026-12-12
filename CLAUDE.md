@@ -19,10 +19,13 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 - `lib/projects.js` leest lokale sessielogboeken (Claude Code `~/.claude/projects`, Cowork
   `local-agent-mode-sessions`) en telt per map, gewogen met `lib/pricing.js` (API-prijzen per model).
 - `main.js`: venster (pil ↔ paneel), systeemvak/menubalk, sneltoets Ctrl/⌘+Alt+U, thema, polling
-  (zichtbaar elke 3 min, verborgen elke 5 min als meldingen aan staan; 10 min na een 429). Nooit twee
-  verzoeken tegelijk (`inFlight`), anders vernieuwen ze allebei het token; één meting duurt hooguit
-  3 min (`withTimeLimit`), zodat `inFlight` nooit blijft hangen. Na een tijdelijke fout (netwerk,
-  sleutelhanger, inloggen, time-out) na 1 min opnieuw. `powerMonitor` `resume`/`unlock-screen`:
+  (zichtbaar elke 3 min, verborgen elke 5 min als meldingen aan staan; 10 min na een 429). De regels
+  voor wanneer er opgehaald wordt staan in `lib/refresher.js` (`createRefresher`, getest met een
+  nepklok in `test/refresher.test.js`); `main.js` geeft alleen ophalen, verwerken en zichtbaarheid
+  mee. Nooit twee verzoeken tegelijk, anders vernieuwen ze allebei het token; één meting duurt
+  hooguit 3 min (`withTimeLimit`), zodat er nooit een meting blijft hangen. Na een tijdelijke fout
+  (netwerk, sleutelhanger, inloggen, time-out) na 1 min opnieuw. Logica liever in `lib/` (te testen)
+  dan in `main.js` (Electron, geen tests). `powerMonitor` `resume`/`unlock-screen`:
   na 8 s verversen en `invalidate()`. App Nap (macOS remt timers van een verborgen app): niet
   uitzetten, want `powerSaveBlocker` houdt ook de slaapstand tegen (batterij); `LSAppNapIsDisabled`
   staat niet in Apple's documentatie. In plaats daarvan `refreshIfStale` (ouder dan 2 min, niet
@@ -45,16 +48,17 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   (alleen als er 30 dagen lokale data is), Tips. Grafiekkleuren: `--s1`..`--s4` + `--s-other`,
   gevalideerd palet (dataviz-skill), aparte stappen voor licht en donker.
 - Inloggen: bij een inlogfout (`expired`, `login-needed`, `forbidden`, `no-credentials`) toont het
-  paneel een knop *Inloggen*. `openLogin` in `main.js` schrijft `inloggen.command` (Mac, geopend met
-  `open -a Terminal`) of `inloggen.cmd` (Windows, `shell.openPath`) in userData en draait daarin
-  `claude auth login --claudeai`; daarna na 30 s opnieuw ophalen.
+  paneel een knop *Inloggen*. Het script staat in `lib/login.js` (getest): `inloggen.command` (Mac,
+  `main.js` opent het met `open -a Terminal`) of `inloggen.cmd` (Windows, CRLF, alleen ASCII,
+  `shell.openPath`) in userData, met `claude auth login --claudeai`; daarna na 30 s opnieuw ophalen
+  (`refresher.refreshIn`).
 - `lib/errorlog.js`: foutenlogboek `foutenlogboek.txt` in userData (leesbare tekst, hooguit 400
   regels, uitleg met `#` bovenaan). `scrub` poetst tokens weg (`sk-ant-…`, `Bearer …`, reeksen van
   40+ tekens zonder `/`). `createFailureTracker`: alleen de eerste fout, een andere fout, elk uur
   "nog steeds" en "hersteld". `fetchUsage({ log })` meldt tokengebeurtenissen (vernieuwd, niet op
   te slaan, alsnog opgeslagen, geweigerd). `main.js` logt ook start, slaapstand/ontwaken, de knop
   Inloggen, `uncaughtException`/`unhandledRejection` en een vastgelopen of gecrasht venster
-  (`render-process-gone`: opnieuw laden, hooguit 3 keer per 10 min). Openen: knop `#pill-log`
+  (`render-process-gone`: opnieuw laden, hooguit 3 keer per 10 min, `createReloadLimiter`). Openen: knop `#pill-log`
   op de pil (zichtbaar bij aanwijzen; bij een fout altijd, rood: vervangt het oude
   waarschuwingslampje; links van de greep `.rz-ne`, niet laten overlappen), contextmenu,
   systeemvakmenu, instellingen. Nooit in de demo.

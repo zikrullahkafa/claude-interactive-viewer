@@ -271,6 +271,8 @@ npm run demo
 | `lib/report.js` | overzicht voor export (CSV en HTML voor de PDF) |
 | `lib/shortcut.js` | toetscombinatie omzetten naar een sneltoets en terug |
 | `lib/alerts.js` | regels voor meldingen en stille uren |
+| `lib/refresher.js` | wanneer en hoe vaak de limieten worden opgehaald (tijdslimiet, opnieuw proberen, verversen als je kijkt) |
+| `lib/login.js` | het inlogscript achter de knop Inloggen (Terminal / opdrachtvenster) |
 | `lib/errorlog.js` | foutenlogboek: wat er misging en wanneer het weer lukte (zonder tokens) |
 | `lib/trayicon.js` | ringicoon (Windows) en tekst (menubalk Mac) met de limieten |
 | `lib/tips.js` | de tips: wat, waarom, stappen en effect, gesorteerd voor deze gebruiker |

@@ -15,16 +15,10 @@ const fullscreen = require('./lib/fullscreen');
 const hook = require('./scripts/hook');
 const { toAccelerator, displayAccelerator, DEFAULT_SHORTCUT } = require('./lib/shortcut');
 const report = require('./lib/report');
+const { createRefresher, createReloadLimiter, TIMING } = require('./lib/refresher');
+const { writeLoginScript } = require('./lib/login');
 
 const DEMO = process.argv.includes('--demo');
-const POLL_MS = 3 * 60 * 1000; // het endpoint is streng met rate limits
-const BACKOFF_MS = 10 * 60 * 1000;
-const MIN_MANUAL_MS = 15 * 1000;
-const RETRY_MS = 60 * 1000; // na een tijdelijke fout (geen netwerk, sleutelhanger, inloggen) sneller opnieuw
-// Eén meting mag nooit langer duren dan dit. Vroeger kon een vastgelopen stap (sleutelhanger op de
-// Mac) het hele verversen voorgoed tegenhouden: de widget leek bevroren.
-const FETCH_LIMIT_MS = 3 * 60 * 1000;
-const LOGIN_CODES = ['expired', 'login-needed', 'forbidden', 'no-credentials'];
 // Pilgrootte: CSS-afmeting 200x48 maal de schaal, plus 2x8px rand voor de schaduw.
 // Pil en paneel hebben elk een eigen schaal (hoeken slepen of de voorkeuzes in de instellingen).
 // De hele pagina wordt dan met setZoomFactor vergroot: alles blijft in verhouding en scherp.
@@ -86,10 +80,7 @@ let anchor = { right: false, bottom: false };
 let pillPos = null;
 let dragOrigin = null;
 let lastUsage = null;
-let lastError = null;
-let lastFetch = 0;
-let pollTimer = null;
-let inFlight = null; // lopend verzoek: nooit twee tegelijk (anders vernieuwen ze allebei het token)
+let lastError = null; // { code, message } van de laatste mislukte meting, of null
 
 // ---------- instellingen ----------
 
@@ -112,7 +103,6 @@ let config = {
   notify: { ...alerts.DEFAULTS }, notified: {}, pillScale: 1, panelScale: 1, panelHeight: PANEL_HEIGHT.default, trayStatus: 'both', idleFade: 'light', hideInFullscreen: true, ackNews: [],
   shortcut: DEFAULT_SHORTCUT, quietHours: { enabled: false, from: '22:00', to: '08:00' }, lastUsage: null,
 };
-const HIDDEN_POLL_MS = 5 * 60 * 1000; // verborgen maar met meldingen aan: rustiger doorkijken
 
 const notificationsOn = () => Object.values({ ...alerts.DEFAULTS, ...config.notify }).some(Boolean);
 
@@ -271,55 +261,20 @@ async function openLogCheck() {
   }
 }
 
-// Inloggen zonder zelf een terminal te openen: een klein script start `claude auth login` in
-// Terminal (Mac) of een opdrachtvenster (Windows); de browser opent dan de inlogpagina van Claude.
-// Na het inloggen pakt de widget het nieuwe token binnen een minuut zelf op.
-const LOGIN_SCRIPT_MAC = `#!/bin/zsh
-export PATH="$HOME/.local/bin:$HOME/.claude/local:/opt/homebrew/bin:/usr/local/bin:$PATH"
-clear
-echo "Claude Meter: inloggen bij Claude"
-echo
-if ! command -v claude >/dev/null 2>&1; then
-  echo "Claude Code staat niet op deze Mac. Installeer het via https://claude.com/claude-code en probeer het opnieuw."
-  exit 1
-fi
-echo "Je browser opent zo de inlogpagina. Log in met je Claude-abonnement."
-echo
-claude auth login --claudeai && echo && echo "Gelukt. Je kunt dit venster sluiten; de widget werkt binnen een minuut weer."
-`;
-const LOGIN_SCRIPT_WIN = `@echo off\r
-title Claude Meter - inloggen\r
-echo Claude Meter: inloggen bij Claude\r
-echo.\r
-where claude >nul 2>nul || (echo Claude Code staat niet op deze computer. Installeer het via https://claude.com/claude-code en probeer het opnieuw. & pause & exit /b 1)\r
-echo Je browser opent zo de inlogpagina. Log in met je Claude-abonnement.\r
-echo.\r
-call claude auth login --claudeai && (echo. & echo Gelukt. Je kunt dit venster sluiten; de widget werkt binnen een minuut weer.)\r
-pause\r
-`;
-
+// Knop Inloggen: script uit lib/login.js openen in Terminal (Mac) of een opdrachtvenster (Windows).
 function openLogin() {
-  const dir = app.getPath('userData');
+  let file;
   try {
-    if (process.platform === 'darwin') {
-      const file = path.join(dir, 'inloggen.command');
-      fs.writeFileSync(file, LOGIN_SCRIPT_MAC, { mode: 0o755 });
-      fs.chmodSync(file, 0o755);
-      execFile('open', ['-a', 'Terminal', file], () => {});
-    } else if (process.platform === 'win32') {
-      const file = path.join(dir, 'inloggen.cmd');
-      fs.writeFileSync(file, LOGIN_SCRIPT_WIN);
-      shell.openPath(file);
-    } else {
-      return;
-    }
+    file = writeLoginScript(app.getPath('userData'), process.platform);
   } catch {
     return; // niet te schrijven: de melding noemt ook het commando om zelf te typen
   }
+  if (!file) return;
+  if (process.platform === 'darwin') execFile('open', ['-a', 'Terminal', file], () => {});
+  else shell.openPath(file);
   logEvent('inloggen', 'Inlogvenster geopend via de knop Inloggen');
   // Over 30 s kijken of het inloggen gelukt is (daarna gewoon elke minuut tot het lukt).
-  clearTimeout(pollTimer);
-  pollTimer = setTimeout(() => refresh(false), 30 * 1000);
+  refresher.refreshIn(30 * 1000);
 }
 
 // Een vroege ontwikkelversie (okt. 2026) zette de widget in de Windows-autostart. Die regel
@@ -443,10 +398,7 @@ function createWindow() {
   win.webContents.on('render-process-gone', (_e, details) => {
     logEvent('venster', `Venster gestopt (${details.reason}, code ${details.exitCode})`);
     if (details.reason === 'clean-exit' || !win) return;
-    const now = Date.now();
-    reloads = reloads.filter((t) => now - t < 10 * 60 * 1000);
-    if (reloads.length >= 3) return logEvent('venster', 'Niet opnieuw geladen: te vaak achter elkaar gestopt. Sluit de app af en open hem opnieuw.');
-    reloads.push(now);
+    if (!reloadLimiter.allow()) return logEvent('venster', 'Niet opnieuw geladen: te vaak achter elkaar gestopt. Sluit de app af en open hem opnieuw.');
     setTimeout(() => {
       if (!win) return;
       win.reload();
@@ -454,7 +406,7 @@ function createWindow() {
     }, 1000);
   });
 }
-let reloads = []; // tijden van herladen na een crash (om een eindeloze lus te voorkomen)
+const reloadLimiter = createReloadLimiter(); // na een crash hooguit 3 keer per 10 min herladen
 
 function showWidget() {
   if (!win) createWindow();
@@ -471,7 +423,7 @@ function showWidget() {
     win.webContents.invalidate();
     win.webContents.send('shown'); // even helder, ook als hij doorzichtig in rust staat
   }
-  if (Date.now() - lastFetch > MIN_MANUAL_MS) refresh(false);
+  if (refresher.sinceLastFetch() > TIMING.MIN_MANUAL_MS) refresh(false);
   else broadcast();
   updateTrayMenu();
 }
@@ -567,44 +519,10 @@ function broadcast() {
   updateTrayMenu();
 }
 
-function refresh(manual) {
-  if (inFlight) return inFlight;
-  if (manual && Date.now() - lastFetch < MIN_MANUAL_MS) return broadcast();
-  inFlight = doRefresh().finally(() => (inFlight = null));
-  return inFlight;
-}
-
-// macOS zet een verborgen app in App Nap: timers gaan dan minder vaak af en de stand in de
-// menubalk kan achterlopen. App Nap uitzetten kan in Electron alleen met een energieslot dat ook
-// de slaapstand van de Mac tegenhoudt (powerSaveBlocker): kost batterij, dus niet. In plaats
-// daarvan verversen we zodra je kijkt (menu openen, muis op het icoon, widget tonen, ontwaken).
-// Ook op Windows handig. Hooguit eens per STALE_MS, dus geen extra last voor het endpoint.
-const STALE_MS = 2 * 60 * 1000;
-function refreshIfStale() {
-  if (DEMO || inFlight || Date.now() - lastFetch < STALE_MS) return;
-  if (lastError && lastError.code === 'rate-limited' && Date.now() - lastFetch < BACKOFF_MS) return;
-  refresh(false);
-}
-
-// Geeft een fout als de meting te lang duurt, zodat het volgende verversen altijd door kan gaan.
-function withTimeLimit(promise, ms) {
-  let timer;
-  const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      const err = new Error('Ophalen duurde te lang. De widget probeert het over een minuut opnieuw.');
-      err.code = 'timeout';
-      reject(err);
-    }, ms);
-  });
-  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
-}
-
-async function doRefresh() {
-  lastFetch = Date.now();
-  clearTimeout(pollTimer);
-  let next = POLL_MS;
-  try {
-    const { raw, ...usage } = DEMO ? demoUsage() : await withTimeLimit(fetchUsage({ log: logEvent }), FETCH_LIMIT_MS);
+// Wanneer en hoe vaak ophalen: lib/refresher.js (getest). Hier alleen wat er met een meting gebeurt.
+const refresher = createRefresher({
+  fetch: () => (DEMO ? demoUsage() : fetchUsage({ log: logEvent })),
+  onSuccess: ({ raw, ...usage }) => {
     const prevUsage = lastUsage;
     lastUsage = usage;
     runAlerts(prevUsage, usage);
@@ -615,22 +533,22 @@ async function doRefresh() {
     config.lastUsage = lastUsage;
     saveConfig();
     if (!DEMO) history().append(lastUsage);
-  } catch (err) {
+  },
+  onError: (err) => {
     lastError = { code: err.code || 'unknown', message: err.message };
     if (!DEMO) failures().failure(err);
-    if (err.code === 'rate-limited') next = BACKOFF_MS;
-    // Wachten op opnieuw inloggen, op het netwerk (net uit de slaapstand) of op de sleutelhanger
-    if ([...LOGIN_CODES, 'network', 'keychain', 'timeout'].includes(err.code)) next = RETRY_MS;
-  }
-  broadcast();
-  // Alleen ophalen zolang de widget zichtbaar is; bij weer tonen wordt meteen ververst.
-  // Zichtbaar: elke 3 minuten. Verborgen: alleen voor meldingen of de stand in het
-  // systeemvak/de menubalk, elke 5 minuten.
-  const visible = !!(win && win.isVisible());
-  if (visible || notificationsOn() || trayStatusOn()) {
-    pollTimer = setTimeout(() => refresh(false), visible ? next : Math.max(next, HIDDEN_POLL_MS));
-  }
-}
+  },
+  onDone: broadcast,
+  isVisible: () => !!(win && win.isVisible()),
+  keepWatching: () => notificationsOn() || trayStatusOn(),
+});
+const refresh = (manual) => refresher.refresh(manual);
+
+// macOS zet een verborgen app in App Nap: timers gaan dan minder vaak af en de stand in de
+// menubalk kan achterlopen. App Nap uitzetten kan in Electron alleen met een energieslot dat ook
+// de slaapstand van de Mac tegenhoudt (powerSaveBlocker): kost batterij, dus niet. In plaats
+// daarvan verversen we zodra je kijkt (menu openen, muis op het icoon, widget tonen, ontwaken).
+const refreshIfStale = () => !DEMO && refresher.refreshIfStale();
 
 // ---------- systeemvak ----------
 
@@ -1237,7 +1155,7 @@ function watchPower() {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (win && win.isVisible()) win.webContents.invalidate();
-      if (inFlight) return;
+      if (refresher.busy()) return;
       if ((win && win.isVisible()) || notificationsOn() || trayStatusOn()) refresh(false);
     }, 8 * 1000);
   };
