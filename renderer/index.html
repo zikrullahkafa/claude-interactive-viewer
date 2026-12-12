@@ -29,7 +29,10 @@
       <div class="pill-row"><span class="pill-label">5 uur</span><b data-pct="fiveHour">–</b><small data-reset="fiveHour"></small></div>
       <div class="pill-row"><span class="pill-label">Week</span><b data-pct="sevenDay">–</b><small data-reset="sevenDay"></small></div>
     </div>
-    <span class="pill-alert" hidden></span>
+    <!-- Foutenlogboek: verschijnt bij aanwijzen, blijft (rood) staan als er iets misgaat -->
+    <button class="pill-log" id="pill-log" type="button" title="Foutenlogboek openen" aria-label="Foutenlogboek openen">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h5L12 5v8.5H4.5z M9.5 2.5V5H12 M6.5 8h3.5 M6.5 10.5h3.5"/></svg>
+    </button>
   </div>
 
   <!-- Uitgeklapt: paneel -->
