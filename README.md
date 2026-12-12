@@ -37,7 +37,11 @@ hebt gebruikt. Hij start automatisch mee als je Claude Code opent.
   (bijv. `5u 77% · wk 61%`); op Windows wordt het systeemvakicoon een ring die meekleurt
   (groen, oranje, rood), met de exacte cijfers als je erop wijst. Kies in de instellingen *Beide*,
   *5 uur*, *Week* of *Uit*. Zo zie je je limiet ook als de widget verborgen is; hij blijft dan
-  elke 5 minuten bijwerken. Windows 11 verstopt nieuwe icoontjes achter het pijltje `^` in de
+  elke 5 minuten bijwerken. Een Mac remt de timers van een verborgen app af (App Nap), waardoor
+  de cijfers soms even achterlopen; daarom ververst de widget ook zodra je kijkt: als je het
+  menu opent, met de muis op het icoon gaat of de widget toont (hooguit eens per 2 minuten).
+  App Nap helemaal uitzetten doet hij bewust niet: dat kan alleen door ook de slaapstand van je
+  Mac tegen te houden, en dat kost batterij. Windows 11 verstopt nieuwe icoontjes achter het pijltje `^` in de
   taakbalk: sleep het icoon naar de taakbalk, of zet het aan bij *Instellingen* → *Persoonlijke
   instellingen* → *Taakbalk* → *Andere systeemvakpictogrammen*.
 - **Thema:** standaard donker; wisselen met de maan/zon-knop, of kies *Systeem* in de instellingen

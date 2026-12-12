@@ -77,6 +77,8 @@ if (!IS_PRIMARY) app.exit(0);
 
 let win = null;
 let tray = null;
+let trayMenuOpen = false; // systeemvak-/menubalkmenu staat open
+let trayMenuDirty = false; // menu vernieuwen zodra het dicht is
 let trayIcon = null; // standaardicoon (ook als er geen limieten te tonen zijn)
 let trayKey = null;
 let expanded = false;
@@ -572,6 +574,18 @@ function refresh(manual) {
   return inFlight;
 }
 
+// macOS zet een verborgen app in App Nap: timers gaan dan minder vaak af en de stand in de
+// menubalk kan achterlopen. App Nap uitzetten kan in Electron alleen met een energieslot dat ook
+// de slaapstand van de Mac tegenhoudt (powerSaveBlocker): kost batterij, dus niet. In plaats
+// daarvan verversen we zodra je kijkt (menu openen, muis op het icoon, widget tonen, ontwaken).
+// Ook op Windows handig. Hooguit eens per STALE_MS, dus geen extra last voor het endpoint.
+const STALE_MS = 2 * 60 * 1000;
+function refreshIfStale() {
+  if (DEMO || inFlight || Date.now() - lastFetch < STALE_MS) return;
+  if (lastError && lastError.code === 'rate-limited' && Date.now() - lastFetch < BACKOFF_MS) return;
+  refresh(false);
+}
+
 // Geeft een fout als de meting te lang duurt, zodat het volgende verversen altijd door kan gaan.
 function withTimeLimit(promise, ms) {
   let timer;
@@ -713,108 +727,125 @@ function updateTrayMenu() {
   updateTrayStatus();
   const visible = !!(win && win.isVisible());
   tray.setToolTip(trayLabel());
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: trayLabel(), enabled: false },
-      { type: 'separator' },
-      {
-        label: visible ? 'Widget verbergen' : 'Widget tonen',
-        ...(config.shortcut && config.shortcut !== 'none' ? { accelerator: config.shortcut, registerAccelerator: false } : {}),
-        click: toggleWidget,
-      },
-      { label: 'Nu verversen', click: () => refresh(true) },
-      ...(updateState
-        ? [{
-          label: updateState.status === 'ready' ? `Herstarten en bijwerken naar ${updateState.version}`
-            : updateState.status === 'downloading'
-              ? `Versie ${updateState.version} wordt gedownload…${updateState.progress ? ` ${updateState.progress}%` : ''}`
-              : `Versie ${updateState.version} downloaden`,
-          enabled: updateState.status !== 'downloading',
-          click: () => updater && updater.install(),
-        }]
-        : []),
-      { type: 'separator' },
-      {
-        label: 'Meestarten met Claude Code',
+  // Staat het menu open, dan niet vervangen (dat laat het open menu verspringen of sluiten);
+  // de stand in de menubalk is hierboven al bijgewerkt, het menu volgt als het dicht is.
+  if (trayMenuOpen) {
+    trayMenuDirty = true;
+    return;
+  }
+  const menu = Menu.buildFromTemplate([
+    { label: trayLabel(), enabled: false },
+    { type: 'separator' },
+    {
+      label: visible ? 'Widget verbergen' : 'Widget tonen',
+      ...(config.shortcut && config.shortcut !== 'none' ? { accelerator: config.shortcut, registerAccelerator: false } : {}),
+      click: toggleWidget,
+    },
+    { label: 'Nu verversen', click: () => refresh(true) },
+    ...(updateState
+      ? [{
+        label: updateState.status === 'ready' ? `Herstarten en bijwerken naar ${updateState.version}`
+          : updateState.status === 'downloading'
+            ? `Versie ${updateState.version} wordt gedownload…${updateState.progress ? ` ${updateState.progress}%` : ''}`
+            : `Versie ${updateState.version} downloaden`,
+        enabled: updateState.status !== 'downloading',
+        click: () => updater && updater.install(),
+      }]
+      : []),
+    { type: 'separator' },
+    {
+      label: 'Meestarten met Claude Code',
+      type: 'checkbox',
+      visible: hook.claudeCodeInstalled(),
+      checked: hook.hookStatus(),
+      click: (item) => setHookEnabled(item.checked),
+    },
+    {
+      label: trayStatusTitle(),
+      submenu: TRAY_MODES.map(([id, label]) => ({
+        label, type: 'radio', checked: trayMode() === id, click: () => setTrayStatus(id),
+      })),
+    },
+    {
+      label: 'Verbergen bij volledig scherm',
+      type: 'checkbox',
+      visible: process.platform === 'win32' || process.platform === 'darwin',
+      checked: config.hideInFullscreen,
+      click: (item) => SETTERS.hideInFullscreen(item.checked),
+    },
+    {
+      label: 'Doorzichtig in rust',
+      submenu: FADE_MODES.map(([id, label]) => ({
+        label, type: 'radio', checked: fadeMode() === id, click: () => setIdleFade(id),
+      })),
+    },
+    {
+      label: 'Grootte van de pil',
+      submenu: [['small', 'Klein'], ['normal', 'Normaal'], ['large', 'Groot']].map(([id, label]) => ({
+        label, type: 'radio', checked: pillPreset() === id, click: () => setPillSize(id),
+      })),
+    },
+    {
+      label: 'Meldingen',
+      submenu: NOTIFY_LABELS.map(([key, label]) => ({
+        label,
         type: 'checkbox',
-        visible: hook.claudeCodeInstalled(),
-        checked: hook.hookStatus(),
-        click: (item) => setHookEnabled(item.checked),
-      },
-      {
-        label: trayStatusTitle(),
-        submenu: TRAY_MODES.map(([id, label]) => ({
-          label, type: 'radio', checked: trayMode() === id, click: () => setTrayStatus(id),
-        })),
-      },
-      {
-        label: 'Verbergen bij volledig scherm',
-        type: 'checkbox',
-        visible: process.platform === 'win32' || process.platform === 'darwin',
-        checked: config.hideInFullscreen,
-        click: (item) => SETTERS.hideInFullscreen(item.checked),
-      },
-      {
-        label: 'Doorzichtig in rust',
-        submenu: FADE_MODES.map(([id, label]) => ({
-          label, type: 'radio', checked: fadeMode() === id, click: () => setIdleFade(id),
-        })),
-      },
-      {
-        label: 'Grootte van de pil',
-        submenu: [['small', 'Klein'], ['normal', 'Normaal'], ['large', 'Groot']].map(([id, label]) => ({
-          label, type: 'radio', checked: pillPreset() === id, click: () => setPillSize(id),
-        })),
-      },
-      {
-        label: 'Meldingen',
-        submenu: NOTIFY_LABELS.map(([key, label]) => ({
-          label,
-          type: 'checkbox',
-          checked: { ...alerts.DEFAULTS, ...config.notify }[key],
-          click: (item) => {
-            config.notify = { ...alerts.DEFAULTS, ...config.notify, [key]: item.checked };
-            saveConfig();
-          },
-        })),
-      },
-      {
-        label: 'Claude-app meeopenen',
-        type: 'checkbox',
-        visible: process.platform === 'win32' || process.platform === 'darwin',
-        checked: config.openClaude,
+        checked: { ...alerts.DEFAULTS, ...config.notify }[key],
         click: (item) => {
-          config.openClaude = item.checked;
+          config.notify = { ...alerts.DEFAULTS, ...config.notify, [key]: item.checked };
           saveConfig();
         },
+      })),
+    },
+    {
+      label: 'Claude-app meeopenen',
+      type: 'checkbox',
+      visible: process.platform === 'win32' || process.platform === 'darwin',
+      checked: config.openClaude,
+      click: (item) => {
+        config.openClaude = item.checked;
+        saveConfig();
       },
-      { type: 'separator' },
-      { label: 'Ruwe gegevens bekijken', enabled: !DEMO, click: () => shell.openPath(rawFile()) },
-      { label: 'Logboeken controleren', click: openLogCheck },
-      { label: 'Foutenlogboek bekijken', enabled: !DEMO, click: openErrorLog },
-      { label: `Versie ${app.getVersion()}`, enabled: false },
-      {
-        label: 'Thema',
-        submenu: [
-          ['dark', 'Donker'],
-          ['light', 'Licht'],
-          ['system', process.platform === 'darwin' ? 'Zoals macOS' : 'Zoals Windows'],
-        ].map(([id, label]) => ({ label, type: 'radio', checked: config.theme === id, click: () => applyTheme(id) })),
+    },
+    { type: 'separator' },
+    { label: 'Ruwe gegevens bekijken', enabled: !DEMO, click: () => shell.openPath(rawFile()) },
+    { label: 'Logboeken controleren', click: openLogCheck },
+    { label: 'Foutenlogboek bekijken', enabled: !DEMO, click: openErrorLog },
+    { label: `Versie ${app.getVersion()}`, enabled: false },
+    {
+      label: 'Thema',
+      submenu: [
+        ['dark', 'Donker'],
+        ['light', 'Licht'],
+        ['system', process.platform === 'darwin' ? 'Zoals macOS' : 'Zoals Windows'],
+      ].map(([id, label]) => ({ label, type: 'radio', checked: config.theme === id, click: () => applyTheme(id) })),
+    },
+    {
+      label: 'Altijd bovenop',
+      type: 'checkbox',
+      checked: config.alwaysOnTop,
+      click: (item) => {
+        config.alwaysOnTop = item.checked;
+        if (win) win.setAlwaysOnTop(item.checked, 'floating');
+        saveConfig();
       },
-      {
-        label: 'Altijd bovenop',
-        type: 'checkbox',
-        checked: config.alwaysOnTop,
-        click: (item) => {
-          config.alwaysOnTop = item.checked;
-          if (win) win.setAlwaysOnTop(item.checked, 'floating');
-          saveConfig();
-        },
-      },
-      { type: 'separator' },
-      { label: 'Afsluiten', click: () => app.quit() },
-    ])
-  );
+    },
+    { type: 'separator' },
+    { label: 'Afsluiten', click: () => app.quit() },
+  ]);
+  // Menu openen (Mac: klik op de menubalk) = je kijkt naar de cijfers: zo nodig meteen verversen.
+  menu.on('menu-will-show', () => {
+    trayMenuOpen = true;
+    refreshIfStale();
+  });
+  menu.on('menu-will-close', () => {
+    trayMenuOpen = false;
+    if (trayMenuDirty) {
+      trayMenuDirty = false;
+      setImmediate(updateTrayMenu);
+    }
+  });
+  tray.setContextMenu(menu);
 }
 
 function createTray() {
@@ -824,6 +855,8 @@ function createTray() {
     trayIcon = nativeImage.createFromPath(path.join(__dirname, 'assets', file));
     tray = new Tray(trayIcon);
     tray.on('click', showWidget); // klik op het icoon = altijd tevoorschijn (verbergen: × of het menu)
+    // Muis op het icoon (Mac: menubalk, Windows: systeemvak) = je kijkt: zo nodig verversen.
+    tray.on(process.platform === 'darwin' ? 'mouse-enter' : 'mouse-move', refreshIfStale);
     updateTrayMenu();
   } catch {
     tray = null; // sommige Linux-bureaubladen hebben geen systeemvak; sneltoets werkt dan nog

@@ -23,7 +23,13 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   verzoeken tegelijk (`inFlight`), anders vernieuwen ze allebei het token; één meting duurt hooguit
   3 min (`withTimeLimit`), zodat `inFlight` nooit blijft hangen. Na een tijdelijke fout (netwerk,
   sleutelhanger, inloggen, time-out) na 1 min opnieuw. `powerMonitor` `resume`/`unlock-screen`:
-  na 8 s verversen en `invalidate()`. Verborgen wordt ook
+  na 8 s verversen en `invalidate()`. App Nap (macOS remt timers van een verborgen app): niet
+  uitzetten, want `powerSaveBlocker` houdt ook de slaapstand tegen (batterij); `LSAppNapIsDisabled`
+  staat niet in Apple's documentatie. In plaats daarvan `refreshIfStale` (ouder dan 2 min, niet
+  tijdens 429-pauze) bij `menu-will-show` van het systeemvakmenu, `mouse-enter` (Mac) /
+  `mouse-move` (Windows) op het icoon. Het systeemvakmenu wordt niet vervangen terwijl het open
+  staat (`trayMenuOpen`/`trayMenuDirty`); de menubalktekst wel. Renderer tekent verborgen niet
+  elke 15 s (`document.hidden`). Verborgen wordt ook
   opgehaald als de stand in systeemvak/menubalk aan staat. Startvlaggen:
   `--launch` (hook: los starten), `--remove-hook` (Windows-verwijderprogramma, `build/installer.nsh`),
   `--demo`. macOS stuurt bij opnieuw aanklikken `activate` in plaats van `second-instance`.

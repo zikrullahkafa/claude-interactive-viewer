@@ -1232,4 +1232,11 @@ window.widget.getState().then((s) => {
   render();
 });
 
-setInterval(render, 15000); // aftellers en "bijgewerkt"-tijd bijhouden
+// Aftellers en "bijgewerkt"-tijd bijhouden, maar alleen als de widget te zien is: verborgen
+// tekenen kost alleen energie. Bij weer tonen meteen bijwerken.
+setInterval(() => {
+  if (!document.hidden) render();
+}, 15000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) render();
+});
