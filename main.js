@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, Notification, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, Notification, dialog, clipboard, powerMonitor } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
@@ -18,6 +18,11 @@ const DEMO = process.argv.includes('--demo');
 const POLL_MS = 3 * 60 * 1000; // het endpoint is streng met rate limits
 const BACKOFF_MS = 10 * 60 * 1000;
 const MIN_MANUAL_MS = 15 * 1000;
+const RETRY_MS = 60 * 1000; // na een tijdelijke fout (geen netwerk, sleutelhanger, inloggen) sneller opnieuw
+// Eén meting mag nooit langer duren dan dit. Vroeger kon een vastgelopen stap (sleutelhanger op de
+// Mac) het hele verversen voorgoed tegenhouden: de widget leek bevroren.
+const FETCH_LIMIT_MS = 3 * 60 * 1000;
+const LOGIN_CODES = ['expired', 'login-needed', 'forbidden', 'no-credentials'];
 // Pilgrootte: CSS-afmeting 200x48 maal de schaal, plus 2x8px rand voor de schaduw.
 // Pil en paneel hebben elk een eigen schaal (hoeken slepen of de voorkeuzes in de instellingen).
 // De hele pagina wordt dan met setZoomFactor vergroot: alles blijft in verhouding en scherp.
@@ -248,6 +253,56 @@ async function openLogCheck() {
   } catch {
     // niet kritiek
   }
+}
+
+// Inloggen zonder zelf een terminal te openen: een klein script start `claude auth login` in
+// Terminal (Mac) of een opdrachtvenster (Windows); de browser opent dan de inlogpagina van Claude.
+// Na het inloggen pakt de widget het nieuwe token binnen een minuut zelf op.
+const LOGIN_SCRIPT_MAC = `#!/bin/zsh
+export PATH="$HOME/.local/bin:$HOME/.claude/local:/opt/homebrew/bin:/usr/local/bin:$PATH"
+clear
+echo "Claude Meter: inloggen bij Claude"
+echo
+if ! command -v claude >/dev/null 2>&1; then
+  echo "Claude Code staat niet op deze Mac. Installeer het via https://claude.com/claude-code en probeer het opnieuw."
+  exit 1
+fi
+echo "Je browser opent zo de inlogpagina. Log in met je Claude-abonnement."
+echo
+claude auth login --claudeai && echo && echo "Gelukt. Je kunt dit venster sluiten; de widget werkt binnen een minuut weer."
+`;
+const LOGIN_SCRIPT_WIN = `@echo off\r
+title Claude Meter - inloggen\r
+echo Claude Meter: inloggen bij Claude\r
+echo.\r
+where claude >nul 2>nul || (echo Claude Code staat niet op deze computer. Installeer het via https://claude.com/claude-code en probeer het opnieuw. & pause & exit /b 1)\r
+echo Je browser opent zo de inlogpagina. Log in met je Claude-abonnement.\r
+echo.\r
+call claude auth login --claudeai && (echo. & echo Gelukt. Je kunt dit venster sluiten; de widget werkt binnen een minuut weer.)\r
+pause\r
+`;
+
+function openLogin() {
+  const dir = app.getPath('userData');
+  try {
+    if (process.platform === 'darwin') {
+      const file = path.join(dir, 'inloggen.command');
+      fs.writeFileSync(file, LOGIN_SCRIPT_MAC, { mode: 0o755 });
+      fs.chmodSync(file, 0o755);
+      execFile('open', ['-a', 'Terminal', file], () => {});
+    } else if (process.platform === 'win32') {
+      const file = path.join(dir, 'inloggen.cmd');
+      fs.writeFileSync(file, LOGIN_SCRIPT_WIN);
+      shell.openPath(file);
+    } else {
+      return;
+    }
+  } catch {
+    return; // niet te schrijven: de melding noemt ook het commando om zelf te typen
+  }
+  // Over 30 s kijken of het inloggen gelukt is (daarna gewoon elke minuut tot het lukt).
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => refresh(false), 30 * 1000);
 }
 
 // Een vroege ontwikkelversie (okt. 2026) zette de widget in de Windows-autostart. Die regel
@@ -484,12 +539,25 @@ function refresh(manual) {
   return inFlight;
 }
 
+// Geeft een fout als de meting te lang duurt, zodat het volgende verversen altijd door kan gaan.
+function withTimeLimit(promise, ms) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('Ophalen duurde te lang. De widget probeert het over een minuut opnieuw.');
+      err.code = 'timeout';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
 async function doRefresh() {
   lastFetch = Date.now();
   clearTimeout(pollTimer);
   let next = POLL_MS;
   try {
-    const { raw, ...usage } = DEMO ? demoUsage() : await fetchUsage();
+    const { raw, ...usage } = DEMO ? demoUsage() : await withTimeLimit(fetchUsage(), FETCH_LIMIT_MS);
     const prevUsage = lastUsage;
     lastUsage = usage;
     runAlerts(prevUsage, usage);
@@ -502,7 +570,8 @@ async function doRefresh() {
   } catch (err) {
     lastError = { code: err.code || 'unknown', message: err.message };
     if (err.code === 'rate-limited') next = BACKOFF_MS;
-    if (['expired', 'login-needed', 'forbidden', 'no-credentials'].includes(err.code)) next = 60 * 1000; // wachten op opnieuw inloggen
+    // Wachten op opnieuw inloggen, op het netwerk (net uit de slaapstand) of op de sleutelhanger
+    if ([...LOGIN_CODES, 'network', 'keychain', 'timeout'].includes(err.code)) next = RETRY_MS;
   }
   broadcast();
   // Alleen ophalen zolang de widget zichtbaar is; bij weer tonen wordt meteen ververst.
@@ -749,6 +818,7 @@ ipcMain.on('open-link', (_e, url) => {
   }
 });
 ipcMain.on('refresh', () => refresh(true));
+ipcMain.on('open-login', () => !DEMO && openLogin());
 ipcMain.on('set-theme', (_e, theme) => applyTheme(theme));
 
 // ---------- instellingenscherm ----------
@@ -1081,5 +1151,23 @@ if (IS_PRIMARY) app.whenReady().then(() => {
   createWindow();
   applyFullscreenHide();
   if (!registerShortcut(config.shortcut)) registerShortcut(DEFAULT_SHORTCUT);
+  watchPower();
   refresh(false);
 });
+
+// Na de slaapstand of het ontgrendelen: timers hebben stilgestaan en het netwerk komt pas na een
+// paar seconden terug. Daarom even wachten, dan verversen en het venster opnieuw laten tekenen
+// (een doorzichtig venster blijft op de Mac na het ontwaken soms leeg of verouderd staan).
+function watchPower() {
+  let timer = null;
+  const wake = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (win && win.isVisible()) win.webContents.invalidate();
+      if (inFlight) return;
+      if ((win && win.isVisible()) || notificationsOn() || trayStatusOn()) refresh(false);
+    }, 8 * 1000);
+  };
+  powerMonitor.on('resume', wake);
+  powerMonitor.on('unlock-screen', wake);
+}

@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('widget', {
   onForceCollapse: (cb) => ipcRenderer.on('force-collapse', () => cb()),
   onShown: (cb) => ipcRenderer.on('shown', () => cb()),
   refresh: () => ipcRenderer.send('refresh'),
+  openLogin: () => ipcRenderer.send('open-login'),
   setTheme: (theme) => ipcRenderer.send('set-theme', theme),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),

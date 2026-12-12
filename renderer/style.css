@@ -235,6 +235,13 @@ body.resizing .pill { transform: none; transition: none; opacity: 1; }
   background: color-mix(in srgb, var(--crit) 13%, transparent);
   border: 1px solid color-mix(in srgb, var(--crit) 35%, transparent);
 }
+.error-btn {
+  display: block; margin-top: 8px; padding: 6px 12px; border-radius: 9px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--crit) 45%, transparent);
+  background: var(--surface-3); color: var(--text); font: inherit; font-size: 12px; font-weight: 600;
+}
+.error-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--crit) 22%, var(--surface-3)); }
+.error-btn:disabled { cursor: default; opacity: 0.7; }
 
 .view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
