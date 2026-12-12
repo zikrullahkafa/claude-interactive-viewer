@@ -185,7 +185,8 @@ lukte: geen verbinding, sleutelhanger geweigerd, opnieuw inloggen nodig, een tok
 of (nog) niet opgeslagen kon worden, slaapstand en ontwaken, en een venster dat vastliep of
 crashte (dat laadt hij dan zelf opnieuw). Een fout die blijft duren, krijgt hooguit één regel per
 uur. Er staan geen tokens, wachtwoorden of gesprekken in; je kunt het veilig delen als iets niet
-werkt. Openen: rechtermuisknop → *Foutenlogboek bekijken*, of tandwiel → *Foutenlogboek*. Het
+werkt. Openen: het knopje rechtsboven op de pil (verschijnt als je de pil aanwijst en is rood
+zolang er iets misgaat), rechtermuisknop → *Foutenlogboek bekijken*, of tandwiel → *Foutenlogboek*. Het
 bestand blijft klein (hooguit 400 regels).
 
 Het endpoint is niet officieel gedocumenteerd en kan veranderen. Het wordt elke 3 minuten bevraagd

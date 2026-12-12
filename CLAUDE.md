@@ -54,7 +54,9 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   "nog steeds" en "hersteld". `fetchUsage({ log })` meldt tokengebeurtenissen (vernieuwd, niet op
   te slaan, alsnog opgeslagen, geweigerd). `main.js` logt ook start, slaapstand/ontwaken, de knop
   Inloggen, `uncaughtException`/`unhandledRejection` en een vastgelopen of gecrasht venster
-  (`render-process-gone`: opnieuw laden, hooguit 3 keer per 10 min). Openen: contextmenu,
+  (`render-process-gone`: opnieuw laden, hooguit 3 keer per 10 min). Openen: knop `#pill-log`
+  op de pil (zichtbaar bij aanwijzen; bij een fout altijd, rood: vervangt het oude
+  waarschuwingslampje; links van de greep `.rz-ne`, niet laten overlappen), contextmenu,
   systeemvakmenu, instellingen. Nooit in de demo.
 - `lib/history.js`: het usage-endpoint geeft alleen de huidige stand; de widget slaat zelf metingen
   op (`limietverloop.jsonl` in userData: tijd, 5 uur, week, aandelen per product) voor de grafieken,

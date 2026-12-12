@@ -126,7 +126,9 @@ function render() {
     b.textContent = pctText(u[key]);
     setLevel(b, u[key] && u[key].percent);
   }
-  $('.pill-alert', pill).hidden = !state.error;
+  const logBtn = $('#pill-log');
+  logBtn.classList.toggle('alert', !!state.error);
+  logBtn.title = state.error ? `Er ging iets mis: ${state.error.message}\nKlik om het foutenlogboek te openen` : 'Foutenlogboek openen';
   for (const key of ['fiveHour', 'sevenDay']) {
     const w = u[key];
     $(`[data-reset="${key}"]`, pill).textContent = w && w.resetsAt ? shortLeft(w.resetsAt) : '';
@@ -1199,6 +1201,11 @@ for (const b of $$('[data-export]')) {
 $('#btn-open-raw').addEventListener('click', () => window.widget.openRaw());
 $('#btn-open-logcheck').addEventListener('click', () => window.widget.openLogCheck());
 $('#btn-open-errorlog').addEventListener('click', () => window.widget.openErrorLog());
+// Knop in de pil: alleen het logboek openen, niet ook het paneel (slepen negeert knoppen al).
+$('#pill-log').addEventListener('click', (e) => {
+  e.stopPropagation();
+  window.widget.openErrorLog();
+});
 
 // ---------- nieuwe versie ----------
 
