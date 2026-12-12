@@ -126,6 +126,17 @@ dmg (Mac, ad-hoc ondertekend; werkt zichzelf bij via `lib/macupdate.js`, dus de 
 `latest-mac.yml` moeten in elke release zitten). Eerste start van de geïnstalleerde app zet de Claude Code-hook aan
 (`<exe> --launch --claude-usage-widget`); `--launch` start de app los en stopt meteen.
 
+Mac-ondertekening: `electron-builder.config.js` (altijd met `--config`, ook `npm run dist`) neemt
+`package.json` → `build` over. Zonder `CSC_LINK`: ongewijzigd (ad-hoc, `identity: "-"`). Met
+`CSC_LINK`: `identity` weg, `hardenedRuntime`, `build/entitlements.mac.plist` (= standaard van
+electron-builder 26), `notarize: true`; vereist ook `CSC_KEY_PASSWORD` en `APPLE_API_KEY` (pad naar
+.p8), `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, anders een fout (nooit stil een niet-genotariseerde
+app). Workflow: GitHub-geheimen `MAC_CERTIFICATE` (base64 .p12), `MAC_CERTIFICATE_PASSWORD`,
+`APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`; stap *Ondertekening controleren*
+(`codesign --verify`, bij echte ondertekening ook `spctl` en `stapler validate`). Let op:
+electron-builder gebruikt `build/entitlements.mac.plist` ook bij ad-hoc als het bestand bestaat
+(geen effect zonder hardened runtime). Bijwerken blijft via `lib/macupdate.js`.
+
 ## Testen
 
 `npm test` (node:test, geen extra pakketten). `npm run demo` toont de widget met nepgegevens.

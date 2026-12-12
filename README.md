@@ -87,8 +87,10 @@ verschijnt dan *klik om te herstarten en bij te werken*. Tussendoor zoeken kan v
 ### Mac
 
 1. Download `Claude-Meter-<versie>.dmg`, open het en sleep *Claude Meter* naar *Apps*.
-2. Open de app. macOS meldt dat het de ontwikkelaar niet kan controleren: kies *Gereed*, ga naar
-   *Systeeminstellingen* → *Privacy en beveiliging* en klik onderaan op *Open toch*.
+2. Open de app. Is de release nog niet echt ondertekend (zie *Apple-ondertekening instellen*
+   hieronder), dan meldt macOS dat het de ontwikkelaar niet kan controleren: kies *Gereed*, ga naar
+   *Systeeminstellingen* → *Privacy en beveiliging* en klik onderaan op *Open toch*. Een echt
+   ondertekende en door Apple genotariseerde versie opent zonder die waarschuwing.
 3. Kies bij de vraag om de sleutelhanger-item “Claude Code-credentials” te gebruiken *Altijd toestaan*.
 
 De widget leest de sleutelhanger alleen als het nodig is (bij de start en als het token bijna
@@ -100,8 +102,8 @@ Ook de Mac-app werkt zichzelf bij (vanaf versie 1.6.0): vindt hij bij het opstar
 tandwiel → *Controleren*) een nieuwe versie, dan downloadt hij die en verschijnt bovenin het paneel
 *klik om te herstarten en bij te werken*. De app vervangt dan zichzelf in *Apps* en start opnieuw.
 Kan dat niet (bijvoorbeeld als de app niet in *Apps* staat), dan staat er *klik om te downloaden*
-en installeer je de nieuwe `.dmg` zelf. Omdat de app geen betaald Apple-certificaat heeft, kan
-macOS na een update opnieuw vragen of hij de sleutelhanger mag gebruiken: kies *Altijd toestaan*.
+en installeer je de nieuwe `.dmg` zelf. Vraagt macOS na een update opnieuw of de app de
+sleutelhanger mag gebruiken: kies *Altijd toestaan*.
 
 ### Na installeren
 
@@ -132,6 +134,63 @@ npm start            # of: npm run setup voor hook + bureaubladiconen van de ont
 Een nieuwe release maken: verhoog `version` in `package.json`, zet het op `main` en start op GitHub
 *Actions* → *Release* → *Run workflow* (of push een tag `v<versie>`). De workflow bouwt de Windows-
 en Mac-versie en publiceert ze.
+
+### Apple-ondertekening instellen (eenmalig)
+
+Zonder Apple-certificaat is de Mac-versie *ad-hoc* ondertekend: hij werkt, maar macOS waarschuwt
+bij de eerste start (*Open toch*). Met een Developer ID-certificaat ondertekent de workflow de app
+echt, laat Apple hem notariseren (een automatische controle op schadelijke code) en opent hij
+zonder waarschuwing. De workflow kiest zelf: staan de geheimen hieronder in GitHub, dan echt
+ondertekend; anders ad-hoc zoals voorheen.
+
+Nodig: lidmaatschap van het [Apple Developer Program](https://developer.apple.com/programs/)
+(99 dollar per jaar; als particulier staat je eigen naam als ontwikkelaar).
+
+**1. Certificaat maken (op de Mac)**
+
+1. Open *Sleutelhangertoegang* → menu *Sleutelhangertoegang* → *Certificaatassistent* → vraag een
+   certificaat aan bij een certificaatautoriteit. Vul je e-mailadres in, kies *Bewaard op schijf*.
+2. Ga naar [developer.apple.com/account](https://developer.apple.com/account) → *Certificates* →
+   **+** → *Developer ID Application* → upload het bestand uit stap 1 → download het certificaat
+   en dubbelklik erop (het komt in je sleutelhanger).
+3. In *Sleutelhangertoegang* → *Mijn certificaten*: rechtsklik op *Developer ID Application: …* →
+   *Exporteer* → bewaar als `DeveloperID.p12` op je bureaublad, met een zelfgekozen wachtwoord.
+4. Zet het bestand om naar tekst (komt op je klembord), in Terminal:
+
+```bash
+base64 -i ~/Desktop/DeveloperID.p12 | pbcopy
+```
+
+**2. API-sleutel voor notariseren**
+
+1. Ga naar [App Store Connect](https://appstoreconnect.apple.com) → *Gebruikers en toegang* →
+   *Integraties* → *App Store Connect API* → *Teamsleutels* → **+**, naam bijvoorbeeld
+   `Claude Meter`, toegang *Developer*.
+2. Download het `.p8`-bestand (kan maar één keer) en noteer de *Sleutel-ID* en de *Issuer-ID*
+   (staat boven de lijst).
+
+**3. Geheimen in GitHub zetten**
+
+Op GitHub: deze repository → *Settings* → *Secrets and variables* → *Actions* → *New repository
+secret*. Maak er vijf:
+
+| Naam | Inhoud |
+|---|---|
+| `MAC_CERTIFICATE` | de tekst uit stap 1.4 (plakken) |
+| `MAC_CERTIFICATE_PASSWORD` | het wachtwoord van `DeveloperID.p12` |
+| `APPLE_API_KEY_P8` | de hele inhoud van het `.p8`-bestand (open het met Teksteditor) |
+| `APPLE_API_KEY_ID` | de Sleutel-ID |
+| `APPLE_API_ISSUER` | de Issuer-ID |
+
+Deel deze waarden met niemand en plak ze nergens anders (ook niet in een chat). Verwijder daarna
+`DeveloperID.p12` van je bureaublad; het certificaat staat veilig in je sleutelhanger.
+
+**4. Uitbrengen**
+
+Verhoog de versie en start de release zoals hierboven. In het logboek van de stap *Bouwen (Mac)*
+staat dan *Ondertekenen met Developer ID-certificaat en notariseren bij Apple*; de stap
+*Ondertekening controleren* laat Gatekeeper de app beoordelen en stopt de release als dat niet
+lukt. Ontbreekt een van de geheimen, dan stopt de release met een melding welke.
 
 ## Wegklikken en weer aanzetten
 
@@ -222,3 +281,5 @@ npm run demo
 | `bin/launch.js` | start de widget losgekoppeld; toont hem weer als hij al draait |
 | `scripts/hook.js` | hook in `~/.claude/settings.json` zetten of verwijderen |
 | `scripts/shortcut.js` | bureaubladiconen maken (Windows: .lnk, macOS: .app) |
+| `electron-builder.config.js` | bouwinstellingen: Mac echt ondertekenen en notariseren als de geheimen er zijn |
+| `build/entitlements.mac.plist` | rechten van de Mac-app bij echte ondertekening |
