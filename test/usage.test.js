@@ -268,14 +268,20 @@ test('macOS: vernieuwd token dat niet weg te schrijven is, blijft bewaard en wor
   const kc = fakeKeychain(t, { accessToken: 'oud', refreshToken: 'r1', expiresAt: Date.now() - 1000, subscriptionType: 'pro' });
   const api = fakeAnthropic();
   kc.setMode('write-fails');
-  const u = await fetchUsage({ fetchImpl: api.fetchImpl });
+  const events = [];
+  const log = (kind, msg) => events.push(`${kind}: ${msg}`);
+  const u = await fetchUsage({ fetchImpl: api.fetchImpl, log });
   assert.strictEqual(u.fiveHour.percent, 34); // gewoon doorwerken
   assert.strictEqual(kc.saved().accessToken, 'oud');
   await fetchUsage({ fetchImpl: api.fetchImpl }); // nog steeds geweigerd: niet opnieuw vernieuwen
   assert.strictEqual(api.posts, 1);
   kc.setMode('ok');
-  await fetchUsage({ fetchImpl: api.fetchImpl });
+  await fetchUsage({ fetchImpl: api.fetchImpl, log });
   assert.strictEqual(api.posts, 1);
+  // Het foutenlogboek vertelt wat er gebeurde, zonder tokens
+  assert.match(events[0], /^token: Token vernieuwd maar niet op te slaan in de sleutelhanger/);
+  assert.match(events[1], /^token: Bewaard token alsnog opgeslagen in de sleutelhanger/);
+  assert.ok(!/\bnieuw\b|\br2\b|\boud\b/.test(events.join(' '))); // "opnieuw" mag wel
   const saved = kc.saved();
   assert.strictEqual(saved.accessToken, 'nieuw');
   assert.strictEqual(saved.refreshToken, 'r2');

@@ -42,6 +42,14 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   paneel een knop *Inloggen*. `openLogin` in `main.js` schrijft `inloggen.command` (Mac, geopend met
   `open -a Terminal`) of `inloggen.cmd` (Windows, `shell.openPath`) in userData en draait daarin
   `claude auth login --claudeai`; daarna na 30 s opnieuw ophalen.
+- `lib/errorlog.js`: foutenlogboek `foutenlogboek.txt` in userData (leesbare tekst, hooguit 400
+  regels, uitleg met `#` bovenaan). `scrub` poetst tokens weg (`sk-ant-…`, `Bearer …`, reeksen van
+  40+ tekens zonder `/`). `createFailureTracker`: alleen de eerste fout, een andere fout, elk uur
+  "nog steeds" en "hersteld". `fetchUsage({ log })` meldt tokengebeurtenissen (vernieuwd, niet op
+  te slaan, alsnog opgeslagen, geweigerd). `main.js` logt ook start, slaapstand/ontwaken, de knop
+  Inloggen, `uncaughtException`/`unhandledRejection` en een vastgelopen of gecrasht venster
+  (`render-process-gone`: opnieuw laden, hooguit 3 keer per 10 min). Openen: contextmenu,
+  systeemvakmenu, instellingen. Nooit in de demo.
 - `lib/history.js`: het usage-endpoint geeft alleen de huidige stand; de widget slaat zelf metingen
   op (`limietverloop.jsonl` in userData: tijd, 5 uur, week, aandelen per product) voor de grafieken,
   het verbruik per product en de patronen. Geschiedenis begint dus pas bij installatie.

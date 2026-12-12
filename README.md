@@ -176,6 +176,14 @@ een veld gevuld dat tot nu toe leeg was (bijvoorbeeld bij een gratis reset), dan
 een melding. “Logboeken controleren” laat zien welke sessielogboeken gevonden zijn (alleen
 aantallen en veldnamen, geen inhoud).
 
+**Foutenlogboek:** de widget houdt in `foutenlogboek.txt` bij wat er misging en wanneer het weer
+lukte: geen verbinding, sleutelhanger geweigerd, opnieuw inloggen nodig, een token dat vernieuwd
+of (nog) niet opgeslagen kon worden, slaapstand en ontwaken, en een venster dat vastliep of
+crashte (dat laadt hij dan zelf opnieuw). Een fout die blijft duren, krijgt hooguit één regel per
+uur. Er staan geen tokens, wachtwoorden of gesprekken in; je kunt het veilig delen als iets niet
+werkt. Openen: rechtermuisknop → *Foutenlogboek bekijken*, of tandwiel → *Foutenlogboek*. Het
+bestand blijft klein (hooguit 400 regels).
+
 Het endpoint is niet officieel gedocumenteerd en kan veranderen. Het wordt elke 3 minuten bevraagd
 (bij een rate limit 10 minuten, na een tijdelijke fout na 1 minuut); met de ververs-knop kan het
 eerder. Na de slaapstand of het ontgrendelen van je computer ververst de widget na een paar seconden
@@ -199,6 +207,7 @@ npm run demo
 | `lib/report.js` | overzicht voor export (CSV en HTML voor de PDF) |
 | `lib/shortcut.js` | toetscombinatie omzetten naar een sneltoets en terug |
 | `lib/alerts.js` | regels voor meldingen en stille uren |
+| `lib/errorlog.js` | foutenlogboek: wat er misging en wanneer het weer lukte (zonder tokens) |
 | `lib/trayicon.js` | ringicoon (Windows) en tekst (menubalk Mac) met de limieten |
 | `lib/tips.js` | de tips: wat, waarom, stappen en effect, gesorteerd voor deze gebruiker |
 | `lib/fullscreen.js` | Windows: merken dat een programma op volledig scherm draait |

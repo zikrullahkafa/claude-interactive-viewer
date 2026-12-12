@@ -1198,6 +1198,7 @@ for (const b of $$('[data-export]')) {
 
 $('#btn-open-raw').addEventListener('click', () => window.widget.openRaw());
 $('#btn-open-logcheck').addEventListener('click', () => window.widget.openLogCheck());
+$('#btn-open-errorlog').addEventListener('click', () => window.widget.openErrorLog());
 
 // ---------- nieuwe versie ----------
 

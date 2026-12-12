@@ -1,11 +1,13 @@
 'use strict';
 const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, Notification, dialog, clipboard, powerMonitor } = require('electron');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { fetchUsage } = require('./lib/usage');
 const { projectUsage, describeLogs, bucketStarts } = require('./lib/projects');
 const { createHistory, productUsage, patterns } = require('./lib/history');
+const { createErrorLog, createFailureTracker } = require('./lib/errorlog');
 const { createUpdater } = require('./lib/updates');
 const alerts = require('./lib/alerts');
 const trayicon = require('./lib/trayicon');
@@ -91,6 +93,18 @@ let inFlight = null; // lopend verzoek: nooit twee tegelijk (anders vernieuwen z
 
 const configFile = () => path.join(app.getPath('userData'), 'widget.json');
 const rawFile = () => path.join(app.getPath('userData'), 'laatste-antwoord.json');
+
+// Foutenlogboek (lib/errorlog.js): wat er misging en wanneer het weer lukte. Niet in de demo.
+let errorLogStore = null;
+let failureTracker = null;
+const errorLog = () => (errorLogStore ||= createErrorLog(path.join(app.getPath('userData'), 'foutenlogboek.txt')));
+const logEvent = (kind, message) => !DEMO && errorLog().add(kind, message);
+const failures = () => (failureTracker ||= createFailureTracker({ add: logEvent }));
+const openErrorLog = () => shell.openPath(errorLog().touch());
+
+// Onverwachte fouten in het hoofdproces vastleggen in plaats van ze stil te laten verdwijnen.
+process.on('uncaughtException', (err) => logEvent('programma', `Onverwachte fout: ${err && err.stack ? err.stack.split('\n').slice(0, 2).join(' · ') : err}`));
+process.on('unhandledRejection', (err) => logEvent('programma', `Onverwachte fout: ${err && err.stack ? err.stack.split('\n').slice(0, 2).join(' · ') : err}`));
 let config = {
   position: null, alwaysOnTop: true, theme: 'dark', openClaude: false, hookOffered: false, claudeAppId: null,
   notify: { ...alerts.DEFAULTS }, notified: {}, pillScale: 1, panelScale: 1, panelHeight: PANEL_HEIGHT.default, trayStatus: 'both', idleFade: 'light', hideInFullscreen: true, ackNews: [],
@@ -300,6 +314,7 @@ function openLogin() {
   } catch {
     return; // niet te schrijven: de melding noemt ook het commando om zelf te typen
   }
+  logEvent('inloggen', 'Inlogvenster geopend via de knop Inloggen');
   // Over 30 s kijken of het inloggen gelukt is (daarna gewoon elke minuut tot het lukt).
   clearTimeout(pollTimer);
   pollTimer = setTimeout(() => refresh(false), 30 * 1000);
@@ -419,7 +434,25 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.showInactive());
   win.on('closed', () => (win = null));
+  // Vastgelopen of gecrasht venster: vastleggen en (hooguit een paar keer) opnieuw laden,
+  // zodat de widget niet leeg of bevroren blijft staan.
+  win.on('unresponsive', () => logEvent('venster', 'Venster reageert niet meer'));
+  win.on('responsive', () => logEvent('venster', 'Venster reageert weer'));
+  win.webContents.on('render-process-gone', (_e, details) => {
+    logEvent('venster', `Venster gestopt (${details.reason}, code ${details.exitCode})`);
+    if (details.reason === 'clean-exit' || !win) return;
+    const now = Date.now();
+    reloads = reloads.filter((t) => now - t < 10 * 60 * 1000);
+    if (reloads.length >= 3) return logEvent('venster', 'Niet opnieuw geladen: te vaak achter elkaar gestopt. Sluit de app af en open hem opnieuw.');
+    reloads.push(now);
+    setTimeout(() => {
+      if (!win) return;
+      win.reload();
+      logEvent('venster', 'Venster opnieuw geladen');
+    }, 1000);
+  });
 }
+let reloads = []; // tijden van herladen na een crash (om een eindeloze lus te voorkomen)
 
 function showWidget() {
   if (!win) createWindow();
@@ -557,11 +590,12 @@ async function doRefresh() {
   clearTimeout(pollTimer);
   let next = POLL_MS;
   try {
-    const { raw, ...usage } = DEMO ? demoUsage() : await withTimeLimit(fetchUsage(), FETCH_LIMIT_MS);
+    const { raw, ...usage } = DEMO ? demoUsage() : await withTimeLimit(fetchUsage({ log: logEvent }), FETCH_LIMIT_MS);
     const prevUsage = lastUsage;
     lastUsage = usage;
     runAlerts(prevUsage, usage);
     lastError = null;
+    if (!DEMO) failures().success();
     // Ruw antwoord bewaren (bevat geen token): zo is te zien welke velden Anthropic meestuurt.
     if (raw) fs.writeFile(rawFile(), JSON.stringify(raw, null, 2), () => {});
     config.lastUsage = lastUsage;
@@ -569,6 +603,7 @@ async function doRefresh() {
     if (!DEMO) history().append(lastUsage);
   } catch (err) {
     lastError = { code: err.code || 'unknown', message: err.message };
+    if (!DEMO) failures().failure(err);
     if (err.code === 'rate-limited') next = BACKOFF_MS;
     // Wachten op opnieuw inloggen, op het netwerk (net uit de slaapstand) of op de sleutelhanger
     if ([...LOGIN_CODES, 'network', 'keychain', 'timeout'].includes(err.code)) next = RETRY_MS;
@@ -756,6 +791,7 @@ function updateTrayMenu() {
       { type: 'separator' },
       { label: 'Ruwe gegevens bekijken', enabled: !DEMO, click: () => shell.openPath(rawFile()) },
       { label: 'Logboeken controleren', click: openLogCheck },
+      { label: 'Foutenlogboek bekijken', enabled: !DEMO, click: openErrorLog },
       { label: `Versie ${app.getVersion()}`, enabled: false },
       {
         label: 'Thema',
@@ -927,6 +963,7 @@ ipcMain.handle('export', async (_e, kind) => {
 });
 ipcMain.on('open-raw', () => !DEMO && shell.openPath(rawFile()));
 ipcMain.on('open-logcheck', () => openLogCheck());
+ipcMain.on('open-errorlog', () => !DEMO && openErrorLog());
 ipcMain.handle('projects', (_e, sinceMs, bucket) => {
   const min = Date.now() - 62 * 86400e3;
   return projectUsage(Number.isFinite(sinceMs) && sinceMs > min ? sinceMs : Date.now() - 7 * 86400e3, { bucket });
@@ -1105,6 +1142,7 @@ ipcMain.on('context-menu', () => {
     { label: 'Nu verversen', click: () => refresh(true) },
     { label: 'Ruwe gegevens bekijken', enabled: !DEMO, click: () => shell.openPath(rawFile()) },
     { label: 'Logboeken controleren', click: openLogCheck },
+    { label: 'Foutenlogboek bekijken', enabled: !DEMO, click: openErrorLog },
     { label: 'Verbergen', click: hideWidget },
     { type: 'separator' },
     { label: 'Afsluiten', click: () => app.quit() },
@@ -1133,6 +1171,7 @@ if (IS_PRIMARY) app.whenReady().then(() => {
   // Windows toont meldingen alleen met een AppUserModelId (gelijk aan de appId van de installatie).
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'nl.zikrullahkafa.claudemeter' : process.execPath);
   loadConfig();
+  logEvent('start', `Claude Meter ${app.getVersion()} gestart (${process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : process.platform} ${os.release()})`);
   lastUsage = config.lastUsage; // direct iets tonen; verversen volgt
   removeLegacyLoginItem();
   // Geïnstalleerde app, eerste keer: meteen meestarten met Claude Code (uit te zetten in het menu).
@@ -1160,7 +1199,8 @@ if (IS_PRIMARY) app.whenReady().then(() => {
 // (een doorzichtig venster blijft op de Mac na het ontwaken soms leeg of verouderd staan).
 function watchPower() {
   let timer = null;
-  const wake = () => {
+  const wake = (what) => {
+    logEvent('computer', what);
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (win && win.isVisible()) win.webContents.invalidate();
@@ -1168,6 +1208,7 @@ function watchPower() {
       if ((win && win.isVisible()) || notificationsOn() || trayStatusOn()) refresh(false);
     }, 8 * 1000);
   };
-  powerMonitor.on('resume', wake);
-  powerMonitor.on('unlock-screen', wake);
+  powerMonitor.on('suspend', () => logEvent('computer', 'Slaapstand'));
+  powerMonitor.on('resume', () => wake('Uit de slaapstand'));
+  powerMonitor.on('unlock-screen', () => wake('Scherm ontgrendeld'));
 }

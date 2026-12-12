@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('widget', {
   checkUpdate: () => ipcRenderer.send('check-update'),
   openRaw: () => ipcRenderer.send('open-raw'),
   openLogCheck: () => ipcRenderer.send('open-logcheck'),
+  openErrorLog: () => ipcRenderer.send('open-errorlog'),
   projects: (sinceMs, bucket) => ipcRenderer.invoke('projects', sinceMs, bucket),
   history: (sinceMs) => ipcRenderer.invoke('history', sinceMs),
   patterns: () => ipcRenderer.invoke('patterns'),
