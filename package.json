@@ -14,7 +14,7 @@
     "test": "node --test \"test/*.test.js\"",
     "shortcut": "node scripts/shortcut.js",
     "setup": "node scripts/hook.js install && node scripts/shortcut.js",
-    "dist": "electron-builder --publish never"
+    "dist": "electron-builder --publish never --config electron-builder.config.js"
   },
   "dependencies": {
     "electron-updater": "6.8.10"

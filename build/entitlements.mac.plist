@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Rechten voor de Mac-app als hij echt ondertekend is (hardened runtime, nodig voor notariseren).
+  Gelijk aan de standaard van electron-builder 26 (templates/entitlements.mac.plist), die met
+  Electron getest is:
+  - allow-jit en allow-unsigned-executable-memory: de JavaScript-motor van Electron (V8) maakt
+    code tijdens het draaien;
+  - disable-library-validation: Electron laadt zijn eigen frameworks
+    (electron-userland/electron-builder#3940).
+  Geen toegang tot camera, microfoon, contacten of bestanden buiten wat de app al mocht.
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+  </dict>
+</plist>
