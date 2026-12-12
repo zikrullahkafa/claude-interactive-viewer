@@ -35,7 +35,9 @@ test('script controleert de app en de status', () => {
 
 // Op Windows (ook op de GitHub-buildmachine): het echte PowerShell-lusje draaien.
 test('Windows: echte controle geeft een status en stopt als de app stopt', { skip: process.platform !== 'win32' && 'alleen op Windows', timeout: 60000 }, async () => {
-  const app = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)']); // "Claude Meter"
+  // Lang genoeg in leven houden: PowerShell opstarten kan op de buildmachine ruim 8 s duren;
+  // de test stopt het nep-programma zelf.
+  const app = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']); // "Claude Meter"
   const states = [];
   const w = startWatcher((full, state) => states.push(state), { pid: app.pid, intervalMs: 300 });
   const exited = new Promise((resolve) => w.child.on('exit', resolve));
