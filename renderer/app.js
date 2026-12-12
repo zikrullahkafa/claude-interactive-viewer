@@ -112,6 +112,9 @@ function setRing(circle, w) {
 
 // ---------- weergave limieten ----------
 
+// Fouten waarbij opnieuw inloggen helpt (zie lib/usage.js); dan staat er een knop Inloggen.
+const LOGIN_CODES = ['expired', 'login-needed', 'forbidden', 'no-credentials'];
+
 function render() {
   const u = state.usage || {};
 
@@ -223,7 +226,22 @@ function render() {
 
   const err = $('#error');
   err.hidden = !state.error;
-  err.textContent = state.error ? state.error.message : '';
+  if (!state.error) err.replaceChildren();
+  else if (err.dataset.message !== state.error.message) {
+    // Alleen opnieuw opbouwen als de melding verandert (render loopt elke 15 s).
+    err.replaceChildren(state.error.message);
+    if (LOGIN_CODES.includes(state.error.code)) {
+      const btn = el('button', 'error-btn', 'Inloggen');
+      btn.title = 'Opent een venster dat je laat inloggen bij Claude; daarna werkt de widget vanzelf weer';
+      btn.addEventListener('click', () => {
+        window.widget.openLogin();
+        btn.disabled = true;
+        btn.textContent = 'Inlogvenster geopend…';
+      });
+      err.append(btn);
+    }
+  }
+  err.dataset.message = state.error ? state.error.message : '';
 
   const sub = $('#updated');
   sub.textContent = formatAgo(u.fetchedAt);
@@ -1180,6 +1198,7 @@ for (const b of $$('[data-export]')) {
 
 $('#btn-open-raw').addEventListener('click', () => window.widget.openRaw());
 $('#btn-open-logcheck').addEventListener('click', () => window.widget.openLogCheck());
+$('#btn-open-errorlog').addEventListener('click', () => window.widget.openErrorLog());
 
 // ---------- nieuwe versie ----------
 

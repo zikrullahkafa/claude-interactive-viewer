@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { fetchUsage, normalize, parseCredentials } = require('../lib/usage');
+const { fetchUsage, normalize, parseCredentials, testing } = require('../lib/usage');
 
 const SAMPLE = {
   five_hour: { utilization: 34.0, resets_at: '2026-10-23T12:00:00Z' },
@@ -15,6 +15,7 @@ const SAMPLE = {
 };
 
 function withCreds(creds) {
+  testing.reset();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuw-'));
   fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: creds }));
   process.env.CLAUDE_CONFIG_DIR = dir;
@@ -151,26 +152,46 @@ test('leest echte velden: tegoed in dollars, verdeling per product, nieuwe velde
 });
 
 // De nagebootste `security` is een Node-script met shebang; dat draait niet op Windows.
-test('macOS: token uit de sleutelhanger wordt vernieuwd en teruggeschreven', { skip: process.platform === 'win32' }, async (t) => {
-  // Nagebootste `security` die het sleutelhanger-item in een bestand bewaart.
+const onMac = { skip: process.platform === 'win32' };
+
+// Nagebootste `security` die het sleutelhanger-item in een bestand bewaart en elke aanroep logt.
+// mode: 'ok', 'write-fails' (schrijven geweigerd), 'hang' (reageert nooit, zoals bij een
+// onbeantwoorde vraag van macOS) of 'denied' (lezen geweigerd).
+function fakeKeychain(t, oauth) {
+  testing.reset({ keychainTimeout: 300 });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cuw-kc-'));
-  const store = path.join(dir, 'item.json');
-  const log = path.join(dir, 'acct.txt');
-  fs.writeFileSync(store, JSON.stringify({ claudeAiOauth: { accessToken: 'oud', refreshToken: 'r1', expiresAt: Date.now() - 1000, subscriptionType: 'pro' } }));
+  const kc = {
+    dir,
+    store: path.join(dir, 'item.json'),
+    modeFile: path.join(dir, 'mode.txt'),
+    callsFile: path.join(dir, 'calls.txt'),
+    acctFile: path.join(dir, 'acct.txt'),
+    setMode: (m) => fs.writeFileSync(kc.modeFile, m),
+    calls: () => (fs.existsSync(kc.callsFile) ? fs.readFileSync(kc.callsFile, 'utf8').trim().split('\n') : []),
+    saved: () => JSON.parse(fs.readFileSync(kc.store, 'utf8')).claudeAiOauth,
+  };
+  fs.writeFileSync(kc.store, JSON.stringify({ claudeAiOauth: oauth }));
+  kc.setMode('ok');
+  const J = JSON.stringify;
   fs.writeFileSync(
     path.join(dir, 'security'),
     `#!/usr/bin/env node
 const fs = require('fs');
 const a = process.argv.slice(2);
-if (a[0] === '-i') {
+const mode = fs.readFileSync(${J(kc.modeFile)}, 'utf8');
+const kind = a[0] === '-i' ? 'write' : a.includes('-w') ? 'read' : 'acct';
+fs.appendFileSync(${J(kc.callsFile)}, kind + '\\n');
+if (mode === 'hang') setInterval(() => {}, 1000);
+else if (kind === 'write') {
   let input = '';
   process.stdin.on('data', (d) => (input += d)).on('end', () => {
     const m = /add-generic-password -U -a "([^"]*)" -s "Claude Code-credentials" -X ([0-9a-f]+)/.exec(input);
-    if (!m) { process.stderr.write('error'); process.exit(1); }
-    fs.writeFileSync(${JSON.stringify(log)}, m[1]);
-    fs.writeFileSync(${JSON.stringify(store)}, Buffer.from(m[2], 'hex').toString('utf8'));
+    if (!m || mode === 'write-fails') { process.stderr.write('security: SecKeychainItemModifyContent: error'); process.exit(1); }
+    fs.writeFileSync(${J(kc.acctFile)}, m[1]);
+    fs.writeFileSync(${J(kc.store)}, Buffer.from(m[2], 'hex').toString('utf8'));
   });
-} else if (a.includes('-w')) process.stdout.write(fs.readFileSync(${JSON.stringify(store)}, 'utf8'));
+} else if (mode === 'denied') process.exit(51);
+else if (kind === 'read') process.stdout.write(fs.readFileSync(${J(kc.store)}, 'utf8'));
 else process.stdout.write('keychain: "x"\\n    "acct"<blob>="dopex"\\n');
 `,
     { mode: 0o755 }
@@ -184,17 +205,98 @@ else process.stdout.write('keychain: "x"\\n    "acct"<blob>="dopex"\\n');
   t.after(() => {
     process.env.PATH = oldPath;
     Object.defineProperty(process, 'platform', platform);
+    testing.reset();
   });
-  const u = await fetchUsage({
-    fetchImpl: async (url, opts) =>
-      opts.method === 'POST'
-        ? { ok: true, status: 200, json: async () => ({ access_token: 'nieuw', refresh_token: 'r2', expires_in: 3600 }) }
-        : { ok: true, status: 200, json: async () => SAMPLE },
-  });
+  return kc;
+}
+
+// Antwoorden van Anthropic: vernieuwen geeft steeds een nieuw token, usage alleen met een bekend token.
+function fakeAnthropic(valid = ['nieuw']) {
+  const api = { posts: 0, gets: 0 };
+  api.fetchImpl = async (url, opts) => {
+    if (opts.method === 'POST') {
+      api.posts++;
+      const n = api.posts === 1 ? 'nieuw' : `nieuw${api.posts}`;
+      valid.push(n);
+      return { ok: true, status: 200, json: async () => ({ access_token: n, refresh_token: `r${api.posts + 1}`, expires_in: 3600 }) };
+    }
+    api.gets++;
+    const tok = opts.headers.Authorization.slice(7);
+    return valid.includes(tok) ? { ok: true, status: 200, json: async () => SAMPLE } : { ok: false, status: 401 };
+  };
+  return api;
+}
+
+test('macOS: token uit de sleutelhanger wordt vernieuwd en teruggeschreven', onMac, async (t) => {
+  const kc = fakeKeychain(t, { accessToken: 'oud', refreshToken: 'r1', expiresAt: Date.now() - 1000, subscriptionType: 'pro' });
+  const u = await fetchUsage({ fetchImpl: fakeAnthropic().fetchImpl });
   assert.strictEqual(u.fiveHour.percent, 34);
-  const saved = JSON.parse(fs.readFileSync(store, 'utf8')).claudeAiOauth;
+  const saved = kc.saved();
   assert.strictEqual(saved.accessToken, 'nieuw');
   assert.strictEqual(saved.refreshToken, 'r2');
   assert.strictEqual(saved.subscriptionType, 'pro');
-  assert.strictEqual(fs.readFileSync(log, 'utf8'), 'dopex'); // hetzelfde item bijgewerkt
+  assert.strictEqual(fs.readFileSync(kc.acctFile, 'utf8'), 'dopex'); // hetzelfde item bijgewerkt
+});
+
+test('macOS: geldig token wordt niet bij elke meting opnieuw uit de sleutelhanger gelezen', onMac, async (t) => {
+  const kc = fakeKeychain(t, { accessToken: 'a', refreshToken: 'r1', expiresAt: Date.now() + 3600e3 });
+  const api = fakeAnthropic(['a']);
+  for (let i = 0; i < 3; i++) await fetchUsage({ fetchImpl: api.fetchImpl });
+  assert.deepStrictEqual(kc.calls(), ['read']);
+  assert.strictEqual(api.gets, 3);
+  // Lukt lezen later niet (vraag van macOS, slot), dan werkt het onthouden token gewoon door.
+  kc.setMode('denied');
+  await fetchUsage({ fetchImpl: api.fetchImpl });
+  assert.strictEqual(api.gets, 4);
+});
+
+test('macOS: geweigerde sleutelhanger geeft een eigen melding, geen inlogverzoek', onMac, async (t) => {
+  const kc = fakeKeychain(t, { accessToken: 'a', expiresAt: Date.now() + 3600e3 });
+  kc.setMode('denied');
+  await assert.rejects(fetchUsage({ fetchImpl: () => assert.fail('mag niet') }), { code: 'keychain' });
+});
+
+test('macOS: sleutelhanger die niet reageert, houdt de widget niet vast', onMac, async (t) => {
+  const kc = fakeKeychain(t, { accessToken: 'a', expiresAt: Date.now() + 3600e3 });
+  kc.setMode('hang');
+  const started = Date.now();
+  await assert.rejects(fetchUsage({ fetchImpl: () => assert.fail('mag niet') }), { code: 'keychain' });
+  assert.ok(Date.now() - started < 5000);
+});
+
+test('macOS: vernieuwd token dat niet weg te schrijven is, blijft bewaard en wordt later opgeslagen', onMac, async (t) => {
+  const kc = fakeKeychain(t, { accessToken: 'oud', refreshToken: 'r1', expiresAt: Date.now() - 1000, subscriptionType: 'pro' });
+  const api = fakeAnthropic();
+  kc.setMode('write-fails');
+  const events = [];
+  const log = (kind, msg) => events.push(`${kind}: ${msg}`);
+  const u = await fetchUsage({ fetchImpl: api.fetchImpl, log });
+  assert.strictEqual(u.fiveHour.percent, 34); // gewoon doorwerken
+  assert.strictEqual(kc.saved().accessToken, 'oud');
+  await fetchUsage({ fetchImpl: api.fetchImpl }); // nog steeds geweigerd: niet opnieuw vernieuwen
+  assert.strictEqual(api.posts, 1);
+  kc.setMode('ok');
+  await fetchUsage({ fetchImpl: api.fetchImpl, log });
+  assert.strictEqual(api.posts, 1);
+  // Het foutenlogboek vertelt wat er gebeurde, zonder tokens
+  assert.match(events[0], /^token: Token vernieuwd maar niet op te slaan in de sleutelhanger/);
+  assert.match(events[1], /^token: Bewaard token alsnog opgeslagen in de sleutelhanger/);
+  assert.ok(!/\bnieuw\b|\br2\b|\boud\b/.test(events.join(' '))); // "opnieuw" mag wel
+  const saved = kc.saved();
+  assert.strictEqual(saved.accessToken, 'nieuw');
+  assert.strictEqual(saved.refreshToken, 'r2');
+  assert.strictEqual(saved.subscriptionType, 'pro');
+});
+
+test('macOS: wie intussen opnieuw inlogt, wint van een niet-opgeslagen token', onMac, async (t) => {
+  const kc = fakeKeychain(t, { accessToken: 'oud', refreshToken: 'r1', expiresAt: Date.now() - 1000 });
+  const api = fakeAnthropic(['vers']);
+  kc.setMode('write-fails');
+  await fetchUsage({ fetchImpl: api.fetchImpl });
+  // De gebruiker logt in via Claude Code: nieuw item in de sleutelhanger.
+  fs.writeFileSync(kc.store, JSON.stringify({ claudeAiOauth: { accessToken: 'vers', refreshToken: 'rv', expiresAt: Date.now() + 3600e3 } }));
+  kc.setMode('ok');
+  await fetchUsage({ fetchImpl: api.fetchImpl });
+  assert.strictEqual(kc.saved().accessToken, 'vers'); // niet overschreven
+  assert.strictEqual(kc.calls().filter((c) => c === 'write').length, 1); // alleen de mislukte poging
 });

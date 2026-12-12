@@ -1,11 +1,13 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, Notification, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, Notification, dialog, clipboard, powerMonitor } = require('electron');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { fetchUsage } = require('./lib/usage');
 const { projectUsage, describeLogs, bucketStarts } = require('./lib/projects');
 const { createHistory, productUsage, patterns } = require('./lib/history');
+const { createErrorLog, createFailureTracker } = require('./lib/errorlog');
 const { createUpdater } = require('./lib/updates');
 const alerts = require('./lib/alerts');
 const trayicon = require('./lib/trayicon');
@@ -18,6 +20,11 @@ const DEMO = process.argv.includes('--demo');
 const POLL_MS = 3 * 60 * 1000; // het endpoint is streng met rate limits
 const BACKOFF_MS = 10 * 60 * 1000;
 const MIN_MANUAL_MS = 15 * 1000;
+const RETRY_MS = 60 * 1000; // na een tijdelijke fout (geen netwerk, sleutelhanger, inloggen) sneller opnieuw
+// Eén meting mag nooit langer duren dan dit. Vroeger kon een vastgelopen stap (sleutelhanger op de
+// Mac) het hele verversen voorgoed tegenhouden: de widget leek bevroren.
+const FETCH_LIMIT_MS = 3 * 60 * 1000;
+const LOGIN_CODES = ['expired', 'login-needed', 'forbidden', 'no-credentials'];
 // Pilgrootte: CSS-afmeting 200x48 maal de schaal, plus 2x8px rand voor de schaduw.
 // Pil en paneel hebben elk een eigen schaal (hoeken slepen of de voorkeuzes in de instellingen).
 // De hele pagina wordt dan met setZoomFactor vergroot: alles blijft in verhouding en scherp.
@@ -86,6 +93,18 @@ let inFlight = null; // lopend verzoek: nooit twee tegelijk (anders vernieuwen z
 
 const configFile = () => path.join(app.getPath('userData'), 'widget.json');
 const rawFile = () => path.join(app.getPath('userData'), 'laatste-antwoord.json');
+
+// Foutenlogboek (lib/errorlog.js): wat er misging en wanneer het weer lukte. Niet in de demo.
+let errorLogStore = null;
+let failureTracker = null;
+const errorLog = () => (errorLogStore ||= createErrorLog(path.join(app.getPath('userData'), 'foutenlogboek.txt')));
+const logEvent = (kind, message) => !DEMO && errorLog().add(kind, message);
+const failures = () => (failureTracker ||= createFailureTracker({ add: logEvent }));
+const openErrorLog = () => shell.openPath(errorLog().touch());
+
+// Onverwachte fouten in het hoofdproces vastleggen in plaats van ze stil te laten verdwijnen.
+process.on('uncaughtException', (err) => logEvent('programma', `Onverwachte fout: ${err && err.stack ? err.stack.split('\n').slice(0, 2).join(' · ') : err}`));
+process.on('unhandledRejection', (err) => logEvent('programma', `Onverwachte fout: ${err && err.stack ? err.stack.split('\n').slice(0, 2).join(' · ') : err}`));
 let config = {
   position: null, alwaysOnTop: true, theme: 'dark', openClaude: false, hookOffered: false, claudeAppId: null,
   notify: { ...alerts.DEFAULTS }, notified: {}, pillScale: 1, panelScale: 1, panelHeight: PANEL_HEIGHT.default, trayStatus: 'both', idleFade: 'light', hideInFullscreen: true, ackNews: [],
@@ -250,6 +269,57 @@ async function openLogCheck() {
   }
 }
 
+// Inloggen zonder zelf een terminal te openen: een klein script start `claude auth login` in
+// Terminal (Mac) of een opdrachtvenster (Windows); de browser opent dan de inlogpagina van Claude.
+// Na het inloggen pakt de widget het nieuwe token binnen een minuut zelf op.
+const LOGIN_SCRIPT_MAC = `#!/bin/zsh
+export PATH="$HOME/.local/bin:$HOME/.claude/local:/opt/homebrew/bin:/usr/local/bin:$PATH"
+clear
+echo "Claude Meter: inloggen bij Claude"
+echo
+if ! command -v claude >/dev/null 2>&1; then
+  echo "Claude Code staat niet op deze Mac. Installeer het via https://claude.com/claude-code en probeer het opnieuw."
+  exit 1
+fi
+echo "Je browser opent zo de inlogpagina. Log in met je Claude-abonnement."
+echo
+claude auth login --claudeai && echo && echo "Gelukt. Je kunt dit venster sluiten; de widget werkt binnen een minuut weer."
+`;
+const LOGIN_SCRIPT_WIN = `@echo off\r
+title Claude Meter - inloggen\r
+echo Claude Meter: inloggen bij Claude\r
+echo.\r
+where claude >nul 2>nul || (echo Claude Code staat niet op deze computer. Installeer het via https://claude.com/claude-code en probeer het opnieuw. & pause & exit /b 1)\r
+echo Je browser opent zo de inlogpagina. Log in met je Claude-abonnement.\r
+echo.\r
+call claude auth login --claudeai && (echo. & echo Gelukt. Je kunt dit venster sluiten; de widget werkt binnen een minuut weer.)\r
+pause\r
+`;
+
+function openLogin() {
+  const dir = app.getPath('userData');
+  try {
+    if (process.platform === 'darwin') {
+      const file = path.join(dir, 'inloggen.command');
+      fs.writeFileSync(file, LOGIN_SCRIPT_MAC, { mode: 0o755 });
+      fs.chmodSync(file, 0o755);
+      execFile('open', ['-a', 'Terminal', file], () => {});
+    } else if (process.platform === 'win32') {
+      const file = path.join(dir, 'inloggen.cmd');
+      fs.writeFileSync(file, LOGIN_SCRIPT_WIN);
+      shell.openPath(file);
+    } else {
+      return;
+    }
+  } catch {
+    return; // niet te schrijven: de melding noemt ook het commando om zelf te typen
+  }
+  logEvent('inloggen', 'Inlogvenster geopend via de knop Inloggen');
+  // Over 30 s kijken of het inloggen gelukt is (daarna gewoon elke minuut tot het lukt).
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => refresh(false), 30 * 1000);
+}
+
 // Een vroege ontwikkelversie (okt. 2026) zette de widget in de Windows-autostart. Die regel
 // wees naar de broncodemap; we halen alleen Run-waarden weg die daarnaar verwijzen.
 function removeLegacyLoginItem() {
@@ -364,7 +434,25 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.showInactive());
   win.on('closed', () => (win = null));
+  // Vastgelopen of gecrasht venster: vastleggen en (hooguit een paar keer) opnieuw laden,
+  // zodat de widget niet leeg of bevroren blijft staan.
+  win.on('unresponsive', () => logEvent('venster', 'Venster reageert niet meer'));
+  win.on('responsive', () => logEvent('venster', 'Venster reageert weer'));
+  win.webContents.on('render-process-gone', (_e, details) => {
+    logEvent('venster', `Venster gestopt (${details.reason}, code ${details.exitCode})`);
+    if (details.reason === 'clean-exit' || !win) return;
+    const now = Date.now();
+    reloads = reloads.filter((t) => now - t < 10 * 60 * 1000);
+    if (reloads.length >= 3) return logEvent('venster', 'Niet opnieuw geladen: te vaak achter elkaar gestopt. Sluit de app af en open hem opnieuw.');
+    reloads.push(now);
+    setTimeout(() => {
+      if (!win) return;
+      win.reload();
+      logEvent('venster', 'Venster opnieuw geladen');
+    }, 1000);
+  });
 }
+let reloads = []; // tijden van herladen na een crash (om een eindeloze lus te voorkomen)
 
 function showWidget() {
   if (!win) createWindow();
@@ -484,16 +572,30 @@ function refresh(manual) {
   return inFlight;
 }
 
+// Geeft een fout als de meting te lang duurt, zodat het volgende verversen altijd door kan gaan.
+function withTimeLimit(promise, ms) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('Ophalen duurde te lang. De widget probeert het over een minuut opnieuw.');
+      err.code = 'timeout';
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
 async function doRefresh() {
   lastFetch = Date.now();
   clearTimeout(pollTimer);
   let next = POLL_MS;
   try {
-    const { raw, ...usage } = DEMO ? demoUsage() : await fetchUsage();
+    const { raw, ...usage } = DEMO ? demoUsage() : await withTimeLimit(fetchUsage({ log: logEvent }), FETCH_LIMIT_MS);
     const prevUsage = lastUsage;
     lastUsage = usage;
     runAlerts(prevUsage, usage);
     lastError = null;
+    if (!DEMO) failures().success();
     // Ruw antwoord bewaren (bevat geen token): zo is te zien welke velden Anthropic meestuurt.
     if (raw) fs.writeFile(rawFile(), JSON.stringify(raw, null, 2), () => {});
     config.lastUsage = lastUsage;
@@ -501,8 +603,10 @@ async function doRefresh() {
     if (!DEMO) history().append(lastUsage);
   } catch (err) {
     lastError = { code: err.code || 'unknown', message: err.message };
+    if (!DEMO) failures().failure(err);
     if (err.code === 'rate-limited') next = BACKOFF_MS;
-    if (['expired', 'login-needed', 'forbidden', 'no-credentials'].includes(err.code)) next = 60 * 1000; // wachten op opnieuw inloggen
+    // Wachten op opnieuw inloggen, op het netwerk (net uit de slaapstand) of op de sleutelhanger
+    if ([...LOGIN_CODES, 'network', 'keychain', 'timeout'].includes(err.code)) next = RETRY_MS;
   }
   broadcast();
   // Alleen ophalen zolang de widget zichtbaar is; bij weer tonen wordt meteen ververst.
@@ -687,6 +791,7 @@ function updateTrayMenu() {
       { type: 'separator' },
       { label: 'Ruwe gegevens bekijken', enabled: !DEMO, click: () => shell.openPath(rawFile()) },
       { label: 'Logboeken controleren', click: openLogCheck },
+      { label: 'Foutenlogboek bekijken', enabled: !DEMO, click: openErrorLog },
       { label: `Versie ${app.getVersion()}`, enabled: false },
       {
         label: 'Thema',
@@ -749,6 +854,7 @@ ipcMain.on('open-link', (_e, url) => {
   }
 });
 ipcMain.on('refresh', () => refresh(true));
+ipcMain.on('open-login', () => !DEMO && openLogin());
 ipcMain.on('set-theme', (_e, theme) => applyTheme(theme));
 
 // ---------- instellingenscherm ----------
@@ -857,6 +963,7 @@ ipcMain.handle('export', async (_e, kind) => {
 });
 ipcMain.on('open-raw', () => !DEMO && shell.openPath(rawFile()));
 ipcMain.on('open-logcheck', () => openLogCheck());
+ipcMain.on('open-errorlog', () => !DEMO && openErrorLog());
 ipcMain.handle('projects', (_e, sinceMs, bucket) => {
   const min = Date.now() - 62 * 86400e3;
   return projectUsage(Number.isFinite(sinceMs) && sinceMs > min ? sinceMs : Date.now() - 7 * 86400e3, { bucket });
@@ -1035,6 +1142,7 @@ ipcMain.on('context-menu', () => {
     { label: 'Nu verversen', click: () => refresh(true) },
     { label: 'Ruwe gegevens bekijken', enabled: !DEMO, click: () => shell.openPath(rawFile()) },
     { label: 'Logboeken controleren', click: openLogCheck },
+    { label: 'Foutenlogboek bekijken', enabled: !DEMO, click: openErrorLog },
     { label: 'Verbergen', click: hideWidget },
     { type: 'separator' },
     { label: 'Afsluiten', click: () => app.quit() },
@@ -1063,6 +1171,7 @@ if (IS_PRIMARY) app.whenReady().then(() => {
   // Windows toont meldingen alleen met een AppUserModelId (gelijk aan de appId van de installatie).
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'nl.zikrullahkafa.claudemeter' : process.execPath);
   loadConfig();
+  logEvent('start', `Claude Meter ${app.getVersion()} gestart (${process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : process.platform} ${os.release()})`);
   lastUsage = config.lastUsage; // direct iets tonen; verversen volgt
   removeLegacyLoginItem();
   // Geïnstalleerde app, eerste keer: meteen meestarten met Claude Code (uit te zetten in het menu).
@@ -1081,5 +1190,25 @@ if (IS_PRIMARY) app.whenReady().then(() => {
   createWindow();
   applyFullscreenHide();
   if (!registerShortcut(config.shortcut)) registerShortcut(DEFAULT_SHORTCUT);
+  watchPower();
   refresh(false);
 });
+
+// Na de slaapstand of het ontgrendelen: timers hebben stilgestaan en het netwerk komt pas na een
+// paar seconden terug. Daarom even wachten, dan verversen en het venster opnieuw laten tekenen
+// (een doorzichtig venster blijft op de Mac na het ontwaken soms leeg of verouderd staan).
+function watchPower() {
+  let timer = null;
+  const wake = (what) => {
+    logEvent('computer', what);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (win && win.isVisible()) win.webContents.invalidate();
+      if (inFlight) return;
+      if ((win && win.isVisible()) || notificationsOn() || trayStatusOn()) refresh(false);
+    }, 8 * 1000);
+  };
+  powerMonitor.on('suspend', () => logEvent('computer', 'Slaapstand'));
+  powerMonitor.on('resume', () => wake('Uit de slaapstand'));
+  powerMonitor.on('unlock-screen', () => wake('Scherm ontgrendeld'));
+}

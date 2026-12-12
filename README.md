@@ -87,6 +87,11 @@ verschijnt dan *klik om te herstarten en bij te werken*. Tussendoor zoeken kan v
    *Systeeminstellingen* → *Privacy en beveiliging* en klik onderaan op *Open toch*.
 3. Kies bij de vraag om de sleutelhanger-item “Claude Code-credentials” te gebruiken *Altijd toestaan*.
 
+De widget leest de sleutelhanger alleen als het nodig is (bij de start en als het token bijna
+verloopt), niet bij elke meting. Reageert de sleutelhanger niet of weigert hij, dan blijft de
+widget werken met wat hij al weet en probeert hij het een minuut later opnieuw; hij loopt daar niet
+meer op vast.
+
 Ook de Mac-app werkt zichzelf bij (vanaf versie 1.6.0): vindt hij bij het opstarten (of via
 tandwiel → *Controleren*) een nieuwe versie, dan downloadt hij die en verschijnt bovenin het paneel
 *klik om te herstarten en bij te werken*. De app vervangt dan zichzelf in *Apps* en start opnieuw.
@@ -154,8 +159,13 @@ De widget gebruikt hetzelfde endpoint als het `/usage`-commando in Claude Code
 Het token gaat alleen naar Anthropic en wordt nergens anders opgeslagen. Is het verlopen, dan
 vernieuwt de widget het zelf, net zoals Claude Code dat doet, en schrijft het nieuwe token terug in
 hetzelfde bestand (alle andere velden blijven staan). Daardoor blijft de widget werken als je alleen
-de desktop-app gebruikt. Dit mechanisme is niet officieel gedocumenteerd; mislukt het, dan vraagt de
-widget je om in Claude Code `/login` te doen.
+de desktop-app gebruikt. Lukt terugschrijven even niet (sleutelhanger weigert of reageert niet), dan
+houdt de widget het nieuwe token in het geheugen en schrijft hij het later alsnog weg, zodat ook
+Claude Code ingelogd blijft. Dit mechanisme is niet officieel gedocumenteerd.
+
+Moet je toch opnieuw inloggen, dan staat er in het paneel een knop **Inloggen**. Die opent Terminal
+(Mac) of een opdrachtvenster (Windows) met `claude auth login`; je browser toont dan de inlogpagina
+van Claude. Daarna pakt de widget het binnen een minuut zelf op; je hoeft niets te typen.
 
 De limieten gelden voor je hele account, dus het gebruik via claude.ai en de desktop-app telt mee.
 
@@ -166,8 +176,19 @@ een veld gevuld dat tot nu toe leeg was (bijvoorbeeld bij een gratis reset), dan
 een melding. “Logboeken controleren” laat zien welke sessielogboeken gevonden zijn (alleen
 aantallen en veldnamen, geen inhoud).
 
+**Foutenlogboek:** de widget houdt in `foutenlogboek.txt` bij wat er misging en wanneer het weer
+lukte: geen verbinding, sleutelhanger geweigerd, opnieuw inloggen nodig, een token dat vernieuwd
+of (nog) niet opgeslagen kon worden, slaapstand en ontwaken, en een venster dat vastliep of
+crashte (dat laadt hij dan zelf opnieuw). Een fout die blijft duren, krijgt hooguit één regel per
+uur. Er staan geen tokens, wachtwoorden of gesprekken in; je kunt het veilig delen als iets niet
+werkt. Openen: rechtermuisknop → *Foutenlogboek bekijken*, of tandwiel → *Foutenlogboek*. Het
+bestand blijft klein (hooguit 400 regels).
+
 Het endpoint is niet officieel gedocumenteerd en kan veranderen. Het wordt elke 3 minuten bevraagd
-(bij een rate limit 10 minuten); met de ververs-knop kan het eerder.
+(bij een rate limit 10 minuten, na een tijdelijke fout na 1 minuut); met de ververs-knop kan het
+eerder. Na de slaapstand of het ontgrendelen van je computer ververst de widget na een paar seconden
+vanzelf. Eén meting duurt nooit langer dan 3 minuten: daarna geeft de widget een melding en gaat hij
+gewoon door.
 
 ## Ontwikkelen
 
@@ -186,6 +207,7 @@ npm run demo
 | `lib/report.js` | overzicht voor export (CSV en HTML voor de PDF) |
 | `lib/shortcut.js` | toetscombinatie omzetten naar een sneltoets en terug |
 | `lib/alerts.js` | regels voor meldingen en stille uren |
+| `lib/errorlog.js` | foutenlogboek: wat er misging en wanneer het weer lukte (zonder tokens) |
 | `lib/trayicon.js` | ringicoon (Windows) en tekst (menubalk Mac) met de limieten |
 | `lib/tips.js` | de tips: wat, waarom, stappen en effect, gesorteerd voor deze gebruiker |
 | `lib/fullscreen.js` | Windows: merken dat een programma op volledig scherm draait |

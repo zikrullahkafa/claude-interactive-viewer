@@ -10,11 +10,20 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   (Windows/Linux: `~/.claude/.credentials.json`, macOS: sleutelhanger "Claude Code-credentials").
   Verlopen token wordt zelf vernieuwd en teruggeschreven (bestand of sleutelhanger via `security -i`).
   Vlak voor vernieuwen opnieuw lezen: Claude Code kan net zelf ververst hebben.
+  Sleutelhanger: elke `security`-aanroep heeft een tijdslimiet (45 s; zonder limiet bleef een
+  onbeantwoorde vraag van macOS eeuwig hangen en bevroor de widget). Een geldig token wordt
+  onthouden (`keychainMemo`), dus niet elke meting lezen. Lukt terugschrijven niet, dan blijven de
+  nieuwe tokens in het geheugen (`unsaved`; het oude refresh-token is dan al ongeldig) en worden ze
+  bij de volgende meting alsnog weggeschreven, tenzij er intussen een ander token staat (opnieuw
+  ingelogd). Lezen geweigerd of geen antwoord: code `keychain`, eigen melding, geen inlogverzoek.
 - `lib/projects.js` leest lokale sessielogboeken (Claude Code `~/.claude/projects`, Cowork
   `local-agent-mode-sessions`) en telt per map, gewogen met `lib/pricing.js` (API-prijzen per model).
 - `main.js`: venster (pil ↔ paneel), systeemvak/menubalk, sneltoets Ctrl/⌘+Alt+U, thema, polling
   (zichtbaar elke 3 min, verborgen elke 5 min als meldingen aan staan; 10 min na een 429). Nooit twee
-  verzoeken tegelijk (`inFlight`), anders vernieuwen ze allebei het token. Verborgen wordt ook
+  verzoeken tegelijk (`inFlight`), anders vernieuwen ze allebei het token; één meting duurt hooguit
+  3 min (`withTimeLimit`), zodat `inFlight` nooit blijft hangen. Na een tijdelijke fout (netwerk,
+  sleutelhanger, inloggen, time-out) na 1 min opnieuw. `powerMonitor` `resume`/`unlock-screen`:
+  na 8 s verversen en `invalidate()`. Verborgen wordt ook
   opgehaald als de stand in systeemvak/menubalk aan staat. Startvlaggen:
   `--launch` (hook: los starten), `--remove-hook` (Windows-verwijderprogramma, `build/installer.nsh`),
   `--demo`. macOS stuurt bij opnieuw aanklikken `activate` in plaats van `second-instance`.
@@ -29,6 +38,18 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 - `renderer/`: interface. Tabbladen Limieten, Verloop (SVG-grafieken, zonder bibliotheek), Mappen
   (alleen als er 30 dagen lokale data is), Tips. Grafiekkleuren: `--s1`..`--s4` + `--s-other`,
   gevalideerd palet (dataviz-skill), aparte stappen voor licht en donker.
+- Inloggen: bij een inlogfout (`expired`, `login-needed`, `forbidden`, `no-credentials`) toont het
+  paneel een knop *Inloggen*. `openLogin` in `main.js` schrijft `inloggen.command` (Mac, geopend met
+  `open -a Terminal`) of `inloggen.cmd` (Windows, `shell.openPath`) in userData en draait daarin
+  `claude auth login --claudeai`; daarna na 30 s opnieuw ophalen.
+- `lib/errorlog.js`: foutenlogboek `foutenlogboek.txt` in userData (leesbare tekst, hooguit 400
+  regels, uitleg met `#` bovenaan). `scrub` poetst tokens weg (`sk-ant-…`, `Bearer …`, reeksen van
+  40+ tekens zonder `/`). `createFailureTracker`: alleen de eerste fout, een andere fout, elk uur
+  "nog steeds" en "hersteld". `fetchUsage({ log })` meldt tokengebeurtenissen (vernieuwd, niet op
+  te slaan, alsnog opgeslagen, geweigerd). `main.js` logt ook start, slaapstand/ontwaken, de knop
+  Inloggen, `uncaughtException`/`unhandledRejection` en een vastgelopen of gecrasht venster
+  (`render-process-gone`: opnieuw laden, hooguit 3 keer per 10 min). Openen: contextmenu,
+  systeemvakmenu, instellingen. Nooit in de demo.
 - `lib/history.js`: het usage-endpoint geeft alleen de huidige stand; de widget slaat zelf metingen
   op (`limietverloop.jsonl` in userData: tijd, 5 uur, week, aandelen per product) voor de grafieken,
   het verbruik per product en de patronen. Geschiedenis begint dus pas bij installatie.
