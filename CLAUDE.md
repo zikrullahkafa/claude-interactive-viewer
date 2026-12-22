@@ -141,6 +141,10 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 ## Uitbrengen
 
 `package.json` → `version` verhogen, op `main` zetten, dan workflow *Release* (handmatig of tag `v*`).
+Volgorde: concept aanmaken → Windows en Mac bouwen en uploaden → `scripts/check-release.js` (alle
+bestanden, versie, sha512) → openbaar maken. Mislukt een bouw, dan blijft het een concept: *Re-run failed
+jobs*. Een al openbare versie wordt geweigerd. Invoer `proef` (proefrun): alles behalve openbaar maken,
+vanaf elke branch; echt uitbrengen alleen vanaf `main` of met een tag die bij de versie hoort.
 electron-builder bouwt NSIS (Windows, werkt zichzelf bij via electron-updater) en een universele
 dmg (Mac, ad-hoc ondertekend; werkt zichzelf bij via `lib/macupdate.js`, dus de dmg-naam en
 `latest-mac.yml` moeten in elke release zitten). Eerste start van de geïnstalleerde app zet de Claude Code-hook aan

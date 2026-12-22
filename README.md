@@ -133,8 +133,17 @@ npm start            # of: npm run setup voor hook + bureaubladiconen van de ont
 ```
 
 Een nieuwe release maken: verhoog `version` in `package.json`, zet het op `main` en start op GitHub
-*Actions* → *Release* → *Run workflow* (of push een tag `v<versie>`). De workflow bouwt de Windows-
-en Mac-versie en publiceert ze.
+*Actions* → *Release* → *Run workflow* (of push een tag `v<versie>`). De workflow maakt eerst een
+concept dat alleen jij ziet, bouwt de Windows- en Mac-versie en controleert of alles erin staat. Pas
+dan wordt de release openbaar en zien de geïnstalleerde apps hem.
+
+- **Mislukt er een bouw?** Dan blijft het een concept en merkt niemand er iets van. Open de mislukte
+  run en kies *Re-run failed jobs*.
+- **Eerst proberen?** Zet bij *Run workflow* het vinkje *Proefrun*: alles wordt gebouwd en
+  gecontroleerd, maar niet openbaar gemaakt. Dat mag vanaf elke branch; echt uitbrengen alleen vanaf
+  `main`.
+- **Versie al uitgebracht?** Dan stopt de workflow met de melding dat je `version` moet verhogen;
+  bestanden van een openbare release worden nooit overschreven.
 
 ### Apple-ondertekening instellen (eenmalig)
 
@@ -285,5 +294,6 @@ npm run demo
 | `bin/launch.js` | start de widget losgekoppeld; toont hem weer als hij al draait |
 | `scripts/hook.js` | hook in `~/.claude/settings.json` zetten of verwijderen |
 | `scripts/shortcut.js` | bureaubladiconen maken (Windows: .lnk, macOS: .app) |
+| `scripts/check-release.js` | controleert of een release compleet is voordat hij openbaar wordt |
 | `electron-builder.config.js` | bouwinstellingen: Mac echt ondertekenen en notariseren als de geheimen er zijn |
 | `build/entitlements.mac.plist` | rechten van de Mac-app bij echte ondertekening |
