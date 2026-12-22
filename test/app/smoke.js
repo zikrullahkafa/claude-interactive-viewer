@@ -25,6 +25,7 @@ fs.writeFileSync(path.join(logDir, 's.jsonl'), `${JSON.stringify({
   message: { id: 'm1', model: 'claude-sonnet-5', usage: { input_tokens: 100000, output_tokens: 20000 } },
 })}\n`);
 process.env.CLAUDE_CONFIG_DIR = claudeDir;
+process.env.ELECTRON_ENABLE_SECURITY_WARNINGS = 'true'; // op Linux toont Electron ze anders niet
 app.setPath('appData', path.join(tmp, 'appdata'));
 if (!process.argv.includes('--demo')) process.argv.push('--demo');
 fs.rmSync(OUT, { recursive: true, force: true });
@@ -49,7 +50,7 @@ function finish() {
 process.on('uncaughtException', (e) => complaints.push(`hoofdproces: ${e.stack || e}`));
 process.on('unhandledRejection', (e) => complaints.push(`hoofdproces: ${(e && e.stack) || e}`));
 app.on('web-contents-created', (_e, wc) => {
-  wc.on('console-message', (e) => ['warning', 'error'].includes(e.level) && complaints.push(`venster: ${e.message}`));
+  wc.on('console-message', (e) => ['warning', 'error'].includes(e.level) && complaints.push(`venster ${wc.getURL().slice(0, 60)}: ${e.message}`));
   wc.on('preload-error', (_ev, file, e) => complaints.push(`preload: ${e.message}`));
   wc.on('render-process-gone', (_ev, d) => complaints.push(`venster gestopt: ${d.reason}`));
 });
