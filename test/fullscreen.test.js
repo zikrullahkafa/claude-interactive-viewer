@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('events');
 const { spawn } = require('child_process');
-const { startWatcher, watcherScript } = require('../lib/fullscreen');
+const { startWatcher, watcherScript, RESTART_MS } = require('../lib/fullscreen');
 
 // Nagemaakt PowerShell-proces: wat het "schrijft", komt via stdout binnen.
 function fakeSpawn() {
@@ -24,6 +24,46 @@ test('meldt alleen wisselingen tussen volledig scherm en niet', () => {
   assert.deepStrictEqual(seen, [[false, 5], [true, 2], [false, 5], [true, 3]]);
   w.stop();
   assert.ok(child.killed);
+});
+
+test('stopt PowerShell onverwacht: opnieuw starten, en uiteindelijk de widget niet verborgen laten', () => {
+  const started = [];
+  const timers = [];
+  const seen = [];
+  const w = startWatcher((full, state) => seen.push([full, state]), {
+    spawnFn: () => {
+      const f = fakeSpawn();
+      started.push(f.child);
+      return f.child;
+    },
+    setTimer: (fn, ms) => timers.push({ fn, ms }),
+    clearTimer: () => {},
+  });
+  started[0].stdout.emit('data', '3\r\n'); // game op volledig scherm: widget verborgen
+  started[0].emit('exit', 1);
+  assert.strictEqual(timers[0].ms, RESTART_MS);
+  assert.deepStrictEqual(seen, [[true, 3]]); // nog niets melden: eerst opnieuw proberen
+  timers[0].fn();
+  assert.strictEqual(w.child, started[1]);
+  started[1].stdout.emit('data', '3\r\n'); // nog steeds volledig scherm: geen dubbele melding
+  assert.strictEqual(seen.length, 1);
+  started[1].emit('exit', 1);
+  timers[1].fn();
+  started[2].emit('exit', 1);
+  timers[2].fn();
+  started[3].emit('exit', 1); // te vaak: opgeven en de widget terugzetten
+  assert.strictEqual(timers.length, 3);
+  assert.deepStrictEqual(seen, [[true, 3], [false, null]]);
+});
+
+test('zelf stoppen: niet opnieuw starten en niets melden', () => {
+  const { spawnFn, child } = fakeSpawn();
+  const seen = [];
+  const w = startWatcher((full) => seen.push(full), { spawnFn, setTimer: () => assert.fail('niet opnieuw starten') });
+  child.stdout.emit('data', '3\r\n');
+  w.stop();
+  child.emit('exit', 0);
+  assert.deepStrictEqual(seen, [true]);
 });
 
 test('script controleert de app en de status', () => {
@@ -48,5 +88,6 @@ test('Windows: echte controle geeft een status en stopt als de app stopt', { ski
   app.kill();
   const t = Date.now();
   await exited;
+  w.stop(); // anders start hij het lusje opnieuw
   assert.ok(Date.now() - t < 15000, 'lusje stopt na de app');
 });

@@ -8,7 +8,8 @@ const { fetchUsage } = require('./lib/usage');
 const { projectUsage, describeLogs, bucketStarts } = require('./lib/projects');
 const { createHistory, productUsage, patterns } = require('./lib/history');
 const { createErrorLog, createFailureTracker } = require('./lib/errorlog');
-const { createUpdater } = require('./lib/updates');
+const { writeFileSafe, readJson } = require('./lib/safefile');
+const { createUpdater, describeUpdate } = require('./lib/updates');
 const alerts = require('./lib/alerts');
 const trayicon = require('./lib/trayicon');
 const fullscreen = require('./lib/fullscreen');
@@ -168,10 +169,11 @@ async function exportReport(kind) {
     return d.getTime();
   })();
   const points = DEMO ? demoHistory(since - 86400e3) : history().read(since - 86400e3);
-  const local = await projectUsage(since, { bucket: 'day' });
+  // Per uur en een dag eerder: de oudste week begint vóór de eerste dag van het overzicht.
+  const local = await projectUsage(since - 86400e3, { bucket: 'hour' });
   const folders = (await projectUsage(now - 30 * 86400e3)).projects;
   const days = report.buildDays(points, since, now, local.timeline);
-  const weeks = report.buildWeeks(points, days, lastUsage && lastUsage.sevenDay ? lastUsage.sevenDay.resetsAt : null, now, 4);
+  const weeks = report.buildWeeks(points, local.timeline, lastUsage && lastUsage.sevenDay ? lastUsage.sevenDay.resetsAt : null, now, 4);
   const stamp = new Date().toISOString().slice(0, 10);
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
     title: kind === 'pdf' ? 'Overzicht opslaan als PDF' : 'Gegevens opslaan als CSV',
@@ -314,10 +316,11 @@ async function openClaudeApp(argv) {
 }
 
 function loadConfig() {
-  try {
-    config = { ...config, ...JSON.parse(fs.readFileSync(configFile(), 'utf8')) };
-  } catch {
-    // eerste start
+  const { data, problem } = readJson(configFile());
+  if (data) config = { ...config, ...data };
+  if (problem) {
+    logEvent('instellingen', `Instellingen niet te lezen (${problem}); de standaardinstellingen zijn gebruikt`);
+    config.hookOffered = true; // geen eerste start: meestarten met Claude Code niet vanzelf weer aanzetten
   }
   // Tot versie 1.3.2 was de pilgrootte 'small'/'normal'/'large'.
   if (PILL_SCALES[config.pillSize]) config.pillScale = PILL_SCALES[config.pillSize];
@@ -327,9 +330,9 @@ function loadConfig() {
 function saveConfig() {
   try {
     fs.mkdirSync(path.dirname(configFile()), { recursive: true });
-    fs.writeFileSync(configFile(), JSON.stringify(config, null, 2));
+    writeFileSafe(configFile(), JSON.stringify(config, null, 2));
   } catch {
-    // niet kritiek
+    // niet kritiek: het oude bestand is nog heel, volgende keer opnieuw
   }
 }
 
@@ -409,6 +412,7 @@ function createWindow() {
 const reloadLimiter = createReloadLimiter(); // na een crash hooguit 3 keer per 10 min herladen
 
 function showWidget() {
+  hiddenForFullscreen = false; // zelf getoond tijdens volledig scherm: straks niet vanzelf terugzetten
   if (!win) createWindow();
   else {
     // Terug op een zichtbaar scherm (bijv. nadat een tweede scherm is losgekoppeld).
@@ -831,7 +835,7 @@ function settingsSnapshot() {
     notifyLabels: NOTIFY_LABELS,
     version: app.getVersion(),
     packaged: app.isPackaged,
-    update: updateState,
+    updateText: describeUpdate({ packaged: app.isPackaged, update: updateState, check: updater && updater.checkState() }),
     shortcut: config.shortcut,
     shortcutLabel: shortcutLabel(),
     quietHours: { enabled: false, from: '22:00', to: '08:00', ...config.quietHours },
@@ -889,7 +893,10 @@ ipcMain.handle('set-setting', (_e, key, value) => {
   updateTrayMenu();
   return settingsSnapshot();
 });
-ipcMain.on('check-update', () => updater && updater.check());
+ipcMain.handle('check-update', async () => {
+  if (updater) await updater.check();
+  return settingsSnapshot();
+});
 ipcMain.handle('test-notification', () => {
   if (!Notification.isSupported()) return { supported: false };
   showNotification('Testmelding van Claude Meter', 'Zo zien meldingen eruit. Klik erop om de widget te openen.');
@@ -1135,7 +1142,7 @@ if (IS_PRIMARY) app.whenReady().then(() => {
     updateState = s;
     updateTrayMenu();
     if (win) win.webContents.send('update', s);
-  });
+  }, { log: logEvent });
   openClaudeApp(process.argv);
   createTray();
   createWindow();

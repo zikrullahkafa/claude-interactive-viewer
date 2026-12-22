@@ -79,6 +79,19 @@ test('HTTP-fouten worden vertaald', async () => {
   await assert.rejects(fetchUsage(respond(500)), { code: 'http' });
 });
 
+test('429: neemt mee hoe lang Anthropic vraagt te wachten', async () => {
+  withCreds({ accessToken: 'tok' });
+  const wait = async (value) => {
+    const err = await fetchUsage({ fetchImpl: async () => ({ ok: false, status: 429, headers: new Headers(value ? { 'retry-after': value } : {}) }) }).catch((e) => e);
+    return err.retryAfterMs;
+  };
+  assert.strictEqual(await wait('1800'), 1800e3);
+  assert.strictEqual(await wait(null), 0);
+  assert.strictEqual(await wait('onzin'), 0);
+  const date = await wait(new Date(Date.now() + 600e3).toUTCString());
+  assert.ok(date > 590e3 && date <= 600e3, String(date));
+});
+
 test('verlopen token wordt vernieuwd en teruggeschreven', async () => {
   withCreds({ accessToken: 'oud', refreshToken: 'r1', expiresAt: Date.now() - 1000, subscriptionType: 'max', scopes: ['a'] });
   const calls = [];

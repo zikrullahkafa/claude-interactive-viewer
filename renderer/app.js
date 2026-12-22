@@ -278,6 +278,8 @@ function renderProjects(data) {
   $('#proj-cost').textContent = money(data.cost || 0);
   $('#proj-count').textContent = `${formatTokens(data.total)} tokens · ${data.projects.length === 1 ? '1 map' : `${data.projects.length} mappen`}`;
   $('#proj-since').textContent = `Sinds ${dateFmt.format(new Date(data.since))}`;
+  $('#price-note').textContent = data.priceNote || ''; // model zonder eigen prijs in lib/pricing.js
+  $('#price-note').hidden = !data.priceNote;
 
   // Welk deel van je weekverbruik staat niet op deze computer? (alleen voor "Deze week")
   const coverage = $('#coverage');
@@ -1082,9 +1084,7 @@ function renderSettings(s) {
   $('#quiet-times').classList.toggle('disabled', !s.quietHours.enabled);
   $('#btn-test-notify').disabled = !s.notificationsSupported;
   $('#set-version').textContent = s.version;
-  $('#set-update').textContent = s.update
-    ? `Versie ${s.update.version} ${s.update.status === 'ready' ? 'staat klaar' : s.update.status === 'downloading' ? 'wordt gedownload' : 'is beschikbaar'}`
-    : s.packaged ? 'Je hebt de nieuwste versie' : 'Ontwikkelversie (bijwerken met git pull)';
+  $('#set-update').textContent = s.updateText;
   $('#btn-check-update').hidden = !s.packaged;
   $('#btn-size-reset').disabled = !!s.sizeDefault;
 }
@@ -1110,10 +1110,9 @@ for (const input of $$('input.switch[data-setting]')) {
   input.addEventListener('change', async () => renderSettings(await window.widget.setSetting(input.dataset.setting, input.checked)));
 }
 $('#btn-size-reset').addEventListener('click', async () => renderSettings(await window.widget.setSetting('resetSize', true)));
-$('#btn-check-update').addEventListener('click', () => {
-  window.widget.checkUpdate();
+$('#btn-check-update').addEventListener('click', async () => {
   $('#set-update').textContent = 'Bezig met controleren…';
-  setTimeout(async () => renderSettings(await window.widget.getSettings()), 4000);
+  renderSettings(await window.widget.checkUpdate()); // antwoordt zodra de controle klaar is
 });
 // Sneltoets opnemen: klik, druk de combinatie, klaar. Esc annuleert.
 let recordingShortcut = false;
@@ -1222,7 +1221,10 @@ function renderUpdate(u) {
   );
 }
 $('#update').addEventListener('click', () => window.widget.installUpdate());
-window.widget.onUpdate(renderUpdate);
+window.widget.onUpdate(async (u) => {
+  renderUpdate(u);
+  if (view === 'settings') $('#set-update').textContent = (await window.widget.getSettings()).updateText;
+});
 window.widget.onOpenPanel(() => expand()); // klik op een melding opent het paneel
 window.widget.onForceCollapse(() => collapse(false));
 

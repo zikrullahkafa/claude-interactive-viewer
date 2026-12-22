@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('widget', {
   setTheme: (theme) => ipcRenderer.send('set-theme', theme),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
-  checkUpdate: () => ipcRenderer.send('check-update'),
+  checkUpdate: () => ipcRenderer.invoke('check-update'),
   openRaw: () => ipcRenderer.send('open-raw'),
   openLogCheck: () => ipcRenderer.send('open-logcheck'),
   openErrorLog: () => ipcRenderer.send('open-errorlog'),

@@ -157,6 +157,61 @@ test('verversen als je kijkt: niet tijdens de pauze na een 429', async () => {
   assert.strictEqual(log.fetches, 2);
 });
 
+test('pauze na een 429 geldt ook voor zelf klikken en tonen', async () => {
+  const { r, clock, log } = setup({ results: [fail('rate-limited'), ok] });
+  await r.refresh();
+  for (let i = 0; i < 10; i++) {
+    await clock.advance(20 * 1000);
+    await r.refresh(true); // klikken
+    await r.refresh(false); // tonen, ontwaken
+  }
+  assert.strictEqual(log.fetches, 1);
+  assert.strictEqual(log.done, 21); // wel elke keer de stand tonen
+  assert.deepStrictEqual(clock.pending(), [TIMING.BACKOFF_MS - 200 * 1000]); // de geplande meting blijft staan
+  await clock.advance(TIMING.BACKOFF_MS - 200 * 1000);
+  assert.strictEqual(log.success, 1);
+});
+
+test('getoond tijdens de pauze: na de pauze alsnog ophalen', async () => {
+  const { r, clock, log, state } = setup({ visible: false, results: [fail('rate-limited'), ok] });
+  await r.refresh();
+  assert.deepStrictEqual(clock.pending(), []); // verborgen en niets bij te houden
+  await clock.advance(4 * 60 * 1000);
+  state.visible = true;
+  await r.refresh();
+  assert.strictEqual(log.fetches, 1);
+  assert.deepStrictEqual(clock.pending(), [TIMING.BACKOFF_MS - 4 * 60 * 1000]);
+  await clock.advance(TIMING.BACKOFF_MS - 4 * 60 * 1000);
+  assert.strictEqual(log.success, 1);
+});
+
+test('vraagt Anthropic om langer te wachten, dan duurt de pauze langer (hooguit een uur)', async () => {
+  const limited = (ms) => Object.assign(fail('rate-limited'), { retryAfterMs: ms });
+  assert.strictEqual(nextDelay(limited(0)), TIMING.BACKOFF_MS);
+  assert.strictEqual(nextDelay(limited(25 * 60 * 1000)), 25 * 60 * 1000);
+  assert.strictEqual(nextDelay(limited(86400e3)), TIMING.MAX_BACKOFF_MS);
+  const { r, clock, log } = setup({ results: [limited(25 * 60 * 1000), ok] });
+  await r.refresh();
+  await clock.advance(20 * 60 * 1000);
+  await r.refresh(true);
+  assert.strictEqual(r.refreshIfStale(), false);
+  assert.strictEqual(log.fetches, 1);
+});
+
+test('fout bij het tonen houdt het verversen niet tegen', async () => {
+  const clock = fakeClock();
+  const r = createRefresher({
+    fetch: () => ok, onSuccess: () => {}, onError: () => {},
+    onDone: () => {
+      throw new Error('venster weg');
+    },
+    isVisible: () => true, keepWatching: () => false, now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer,
+  });
+  await assert.rejects(r.refresh(), /venster weg/);
+  assert.ok(!r.busy());
+  assert.deepStrictEqual(clock.pending(), [TIMING.POLL_MS]);
+});
+
 test('na het inlogvenster over 30 seconden opnieuw, in plaats van op het gewone tijdstip', async () => {
   const { r, clock, log } = setup({ results: [fail('login-needed'), ok] });
   await r.refresh();
