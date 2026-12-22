@@ -268,6 +268,7 @@ gewoon door.
 
 ```bash
 npm test     # unit-tests voor het ophalen en voor de hook-installer
+npm run test:app # start de echte app in demomodus en loopt alle schermen na (zie dist-smoke/)
 npm run demo
 ```
 

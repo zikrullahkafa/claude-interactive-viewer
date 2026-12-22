@@ -164,4 +164,10 @@ electron-builder gebruikt `build/entitlements.mac.plist` ook bij ad-hoc als het 
 ## Testen
 
 `npm test` (node:test, geen extra pakketten). `npm run demo` toont de widget met nepgegevens.
+`npm run test:app` (`test/app/smoke.js`): rooktest met de echte app in demomodus en een tijdelijke
+map: pil, alle tabbladen, instelling bewaren, klembord, export, verbergen/tonen, en geen enkele fout of
+waarschuwing. Resultaat en schermafbeeldingen in `dist-smoke/`. `test.yml` draait hem op Windows en Mac
+(schermafbeeldingen bij *Artifacts*). Altijd draaien na een Electron-update: bij 45 vond hij een
+`webContents`-aanroep vlak vóór `loadFile` die voortaan mislukt. `spellcheck: false` op elk venster,
+anders haalt Electron bij het starten een woordenboek op bij Google.
 Prijzen in `lib/pricing.js` bijwerken als Anthropic nieuwe modellen of prijzen uitbrengt.

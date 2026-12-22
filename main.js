@@ -188,7 +188,7 @@ async function exportReport(kind) {
       days, weeks, folders, plan: lastUsage && lastUsage.plan, generatedAt: new Date(),
       firstMeasurement: points.length ? points[0].t : null,
     });
-    const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+    const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, spellcheck: false } });
     try {
       await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
       const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
@@ -380,6 +380,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      spellcheck: false, // anders haalt Electron bij het starten een woordenboek op bij Google
       backgroundThrottling: false, // verborgen niet afremmen, zodat hij bij tonen meteen goed tekent
     },
   });
@@ -387,10 +388,10 @@ function createWindow() {
   if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: !config.hideInFullscreen });
   win.webContents.on('did-finish-load', () => win.webContents.setZoomFactor(expanded ? panelScale() : pillScale()));
   // Ctrl/⌘ + plus/min/0 en Ctrl+scrollen zouden de inhoud los van het venster zoomen.
+  // (Knijpen op het trackpad doet niets: dat staat in Electron standaard uit.)
   win.webContents.on('before-input-event', (e, input) => {
     if ((input.control || input.meta) && !input.alt && ['+', '-', '=', '0'].includes(input.key)) e.preventDefault();
   });
-  win.webContents.setVisualZoomLevelLimits(1, 1);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.showInactive());
   win.on('closed', () => (win = null));
