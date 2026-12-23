@@ -7,7 +7,7 @@ hebt gebruikt. Hij start automatisch mee als je Claude Code opent.
   tot elke reset. Na verplaatsen klikt hij vast aan de schermrand.
 - **Klik erop:** een paneel met de **5-uurslimiet** en de **weeklimiet** in procenten, met balk,
   kleur (groen < 50%, oranje < 80%, rood daarboven) en wanneer elke limiet reset. Als je abonnement
-  aparte weeklimieten voor Opus of Sonnet heeft, of extra gebruik aan heeft staan, staan die eronder.
+  een aparte weeklimiet voor een model (zoals Fable) heeft, of extra gebruik aan heeft staan, staan die eronder.
 - **Tabblad Mappen** (alleen zichtbaar als er de afgelopen 30 dagen lokale sessies waren): hoeveel elke map op je computer heeft gebruikt in Claude Code en Cowork (deze week vanaf je
   weekreset, vandaag of 30 dagen),
   gewogen naar geschatte API-waarde (Anthropic-prijzen per model, `lib/pricing.js`), met aandeel,
@@ -29,7 +29,7 @@ hebt gebruikt. Hij start automatisch mee als je Claude Code opent.
   cijfers per dag als CSV voor Excel (puntkomma's en decimale komma's, zoals Nederlandse Excel verwacht).
 - **Meldingen** (Windows/Mac): één keer per limietvenster bij 80% en één keer bij 90% van je 5-uurs- of weeklimiet
   (is de eerste meting al boven 90%, dan alleen die van 90%). Heeft je account een aparte weeklimiet
-  voor Opus of Sonnet, dan krijg je daar dezelfde meldingen voor. Verder een melding als je week te snel
+  voor één model, zoals Fable, dan krijg je daar dezelfde meldingen voor. Verder een melding als je week te snel
   opraakt, na een reset, bij iets nieuws in je account (zoals een gratis reset) en als je cloudtegoed
   bijna verloopt. Per soort aan of uit in de instellingen. Verborgen kijkt de widget elke
   5 minuten (anders elke 3).
