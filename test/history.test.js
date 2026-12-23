@@ -68,18 +68,17 @@ test('bewaart ook de resettijden en de weeklimieten per model', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cuw-h-')), 'h.jsonl');
   const h = createHistory(file);
   const t0 = Date.now();
-  const full = (opus, micro) => ({
+  const full = (fable, micro) => ({
     fiveHour: { percent: 12.34, resetsAt: `2026-12-22T14:59:59.${micro}+00:00` },
     sevenDay: { percent: 40, resetsAt: `2026-12-26T10:44:59.${micro}+00:00` },
-    sevenDayOpus: { percent: opus, resetsAt: null },
-    sevenDaySonnet: null,
+    models: [{ key: 'fable', name: 'Fable', percent: fable, resetsAt: null }],
   });
   h.append(full(55, '943648'), t0);
   assert.strictEqual(h.append(full(55, '512301'), t0 + 6 * 60e3), false); // alleen de resettijd schoof een fractie
-  assert.strictEqual(h.append(full(57, '512301'), t0 + 12 * 60e3), true); // alleen Opus veranderde
+  assert.strictEqual(h.append(full(57, '512301'), t0 + 12 * 60e3), true); // alleen Fable veranderde
   const [a, b] = h.read(0);
-  assert.deepStrictEqual(a, { t: t0, f: 12.3, w: 40, fr: Date.parse('2026-12-22T15:00:00Z'), wr: Date.parse('2026-12-26T10:45:00Z'), o: 55 });
-  assert.deepStrictEqual([b.o, b.wr], [57, a.wr]);
+  assert.deepStrictEqual(a, { t: t0, f: 12.3, w: 40, fr: Date.parse('2026-12-22T15:00:00Z'), wr: Date.parse('2026-12-26T10:45:00Z'), m: { fable: 55 } });
+  assert.deepStrictEqual([b.m, b.wr], [{ fable: 57 }, a.wr]);
 });
 
 test('verbruik per product: afronding stapelt zich niet op', () => {

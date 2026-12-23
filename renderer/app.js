@@ -156,8 +156,8 @@ function render() {
 
   // extra regels: per model, extra gebruik en alles wat Anthropic nieuw toevoegt
   const rows = [
-    ['Week · Opus', u.sevenDayOpus],
-    ['Week · Sonnet', u.sevenDaySonnet],
+    // een modellimiet op 0% zonder resettijd is niet in gebruik
+    ...(u.models || []).filter((m) => m.percent > 0 || m.resetsAt).map((m) => [`Week · ${m.name}`, m]),
     ['Extra gebruik', u.extra],
     ...(u.other || []).map((o) => [o.label, o]),
   ].filter(([, w]) => w);

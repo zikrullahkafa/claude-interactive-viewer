@@ -74,15 +74,14 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 - `lib/history.js`: het usage-endpoint geeft alleen de huidige stand; de widget slaat zelf metingen
   op (`limietverloop.jsonl` in userData: tijd, 5 uur, week, aandelen per product) voor de grafieken,
   het verbruik per product en de patronen. Geschiedenis begint dus pas bij installatie. Sinds december
-  2026 ook de resettijden (`fr`, `wr`) en de weeklimieten Opus/Sonnet (`o`, `s`), nog niet in de grafieken.
+  2026 ook de resettijden (`fr`, `wr`) en de weeklimieten per model (`m`, bijv. `{ fable: 42 }`), nog niet in de grafieken.
   `productUsage`: percentages en aandelen zijn afgerond en schommelen dus; alleen tellen wat boven de
   hoogste stand van die week uitkomt (elke stijging optellen gaf tot 40% te veel). Een nieuwe week
   herkennen aan `wr`, bij oude regels aan een daling.
 - `lib/alerts.js`: regels voor meldingen (pure functie, getest); `main.js` toont ze en onthoudt wat
   al gemeld is (`config.notified`, sleutel `soort@ms`). Van de drempels 80/90 alleen de hoogste.
-  `MODEL_LIMITS` (soort `model`): zelfde drempels voor de aparte weeklimieten van Opus en Sonnet, plus
-  "gereset" vanaf 80% (niet samen met de gewone weekreset). Het Help Center noemt (december 2026) alleen
-  nog voor Fable een aparte weeklimiet; onder welk veld die in de API staat, is nog onbekend. Let op: `resets_at` van de API verschuift
+  Soort `model`: zelfde drempels voor de aparte weeklimieten per model (`usage.models`, bijv. Fable), plus
+  "gereset" vanaf 80% (niet samen met de gewone weekreset). Let op: `resets_at` van de API verschuift
   per meting een fractie (microseconden, steeds opnieuw berekend); vergelijk resettijden daarom
   nooit als tekst maar met een marge (5 uur: 1 uur, week: 1 dag). Verborgen wordt elke 5 min
   opgehaald als meldingen aan staan.
@@ -123,6 +122,10 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 - Het usage-endpoint is ongedocumenteerd. Velden met codenamen; de meeste zijn `null`.
   `iguana_necktie` = cloudsessietegoed (met `limit_dollars`, `remaining_dollars`, `resets_at` = vervaldatum).
   `seven_day_breakdown.rows` = verdeling per product (claude_code, chat, cowork, other).
+  `limits` = lijst met alle limieten; `kind: 'weekly_scoped'` met `scope.model.display_name` is een aparte
+  weeklimiet voor één model (`normalizeModels`). `seven_day_opus`/`seven_day_sonnet` zijn volgens andere widgets
+  sinds 2026 leeg; niet op `is_active` filteren. Formaat uit openbare meldingen van andere projecten
+  (december 2026), nog niet op het account van de gebruiker bevestigd.
   `SEEN_KEYS` in `lib/usage.js` is de lijst van bekende velden; wordt een ander veld gevuld, dan meldt
   de widget dat (bedoeld om gratis "limit resets" te herkennen — formaat daarvan nog onbekend).
 - Cowork van de gebruiker draait in de cloud: daar staan geen logboeken van op de computer.

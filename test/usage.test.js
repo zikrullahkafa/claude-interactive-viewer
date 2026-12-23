@@ -26,8 +26,7 @@ test('normalize zet API-velden om', () => {
   const u = normalize(SAMPLE, 'max');
   assert.deepStrictEqual(u.fiveHour, { percent: 34, resetsAt: '2026-10-23T12:00:00Z' });
   assert.strictEqual(u.sevenDay.percent, 61.5);
-  assert.deepStrictEqual(u.sevenDayOpus, { percent: 0, resetsAt: null });
-  assert.strictEqual(u.sevenDaySonnet, null);
+  assert.deepStrictEqual(u.models, [{ key: 'opus', name: 'Opus', percent: 0, resetsAt: null }]);
   assert.strictEqual(u.extra, null);
   assert.strictEqual(u.plan, 'max');
   assert.deepStrictEqual(u.other, []);
@@ -42,6 +41,30 @@ test('onbekende limieten worden ook doorgegeven', () => {
   const c = normalize({ ...SAMPLE, iguana_necktie: { utilization: 6, resets_at: '2026-11-05T07:59:00Z' } });
   assert.strictEqual(c.other[0].label, 'Cloudsessietegoed');
   assert.strictEqual(c.other[0].expires, true);
+});
+
+test('weeklimieten per model uit de lijst "limits"', () => {
+  const at = '2026-12-26T10:59:59.943648+00:00';
+  const scoped = (name, percent, more) => ({ kind: 'weekly_scoped', group: 'weekly', percent, resets_at: at, scope: { model: { id: null, display_name: name }, surface: null }, ...more });
+  const limits = [
+    { kind: 'session', percent: 12, resets_at: at, scope: null, is_active: true },
+    { kind: 'weekly_all', percent: 40, resets_at: at, scope: null, is_active: false },
+    scoped('Fable', 69, { severity: 'warning', is_active: false }), // telt ook als is_active false is
+    scoped('Opus 5', 130),
+  ];
+  const u = normalize({ ...SAMPLE, seven_day_opus: null, limits });
+  assert.deepStrictEqual(u.models, [
+    { key: 'fable', name: 'Fable', percent: 69, resetsAt: at },
+    { key: 'opus-5', name: 'Opus 5', percent: 100, resetsAt: at },
+  ]);
+  // Staat een model in de lijst én in het oude veld, dan telt de lijst.
+  const both = normalize({ ...SAMPLE, limits: [scoped('Opus', 55)] });
+  assert.deepStrictEqual(both.models.map((m) => [m.key, m.percent]), [['opus', 55]]);
+  // Onbekende of kapotte vormen: overslaan, nooit een fout.
+  const odd = [null, 5, {}, { kind: 'weekly_scoped' }, { kind: 'weekly_scoped', percent: 5, scope: { model: null, surface: 'cowork' } }, scoped('Fable', '69'), scoped('', 5)];
+  for (const l of [odd, null, {}, 'x', undefined]) assert.deepStrictEqual(normalize({ ...SAMPLE, seven_day_opus: null, limits: l }).models, []);
+  // Het aandeel dat je aan een model mag besteden is geen "iets nieuws".
+  assert.deepStrictEqual(normalize({ ...SAMPLE, limits, weekly_scoped_shares: { fable: 50 } }).newFields, []);
 });
 
 test('parseCredentials accepteert alleen geldige inhoud', () => {

@@ -204,7 +204,7 @@ async function exportReport(kind) {
 const NOTIFY_LABELS = [
   ['fiveHour', '5-uurslimiet bij 80% en 90%'],
   ['week', 'Weeklimiet bij 80% en 90%'],
-  ['model', 'Weeklimiet Opus of Sonnet bij 80% en 90%'],
+  ['model', 'Weeklimiet per model (bijv. Fable) bij 80% en 90%'],
   ['pace', 'Weeklimiet raakt te snel op'],
   ['reset', 'Limiet is gereset'],
   ['news', 'Iets nieuws (bijv. gratis reset)'],
@@ -508,8 +508,7 @@ function demoUsage() {
   return {
     fiveHour: { percent: 20 + (t % 60), resetsAt: new Date(now + 2.3 * 3600e3).toISOString() },
     sevenDay: { percent: 61, resetsAt: new Date(now + 3.6 * 86400e3).toISOString() },
-    sevenDayOpus: { percent: 42, resetsAt: new Date(now + 3.6 * 86400e3).toISOString() },
-    sevenDaySonnet: null,
+    models: [{ key: 'fable', name: 'Fable', percent: 42, resetsAt: new Date(now + 3.6 * 86400e3).toISOString() }],
     extra: null,
     other: [{ key: 'iguana_necktie', label: 'Cloudsessietegoed', expires: true, percent: 8.75, resetsAt: new Date(now + 13 * 86400e3).toISOString(), limitDollars: 100, usedDollars: 8.75, remainingDollars: 91.25 }],
     products: { since: null, rows: [{ key: 'claude_code', name: 'Claude Code', percent: 0 }, { key: 'chat', name: 'Chats', percent: 10 }, { key: 'cowork', name: 'Cowork', percent: 90 }] },
