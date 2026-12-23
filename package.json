@@ -32,6 +32,7 @@
     "copyright": "Zikrullah Kafa",
     "files": [
       "main.js",
+      "main/**",
       "preload.js",
       "lib/**",
       "renderer/**",
