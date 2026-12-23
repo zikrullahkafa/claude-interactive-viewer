@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, Notification, dialog, clipboard, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, Tray, Menu, nativeImage, globalShortcut, shell, Notification, dialog, clipboard, powerMonitor, session } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -188,7 +188,7 @@ async function exportReport(kind) {
       days, weeks, folders, plan: lastUsage && lastUsage.plan, generatedAt: new Date(),
       firstMeasurement: points.length ? points[0].t : null,
     });
-    const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, spellcheck: false } });
+    const pdfWin = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
     try {
       await pdfWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
       const pdf = await pdfWin.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
@@ -204,6 +204,7 @@ async function exportReport(kind) {
 const NOTIFY_LABELS = [
   ['fiveHour', '5-uurslimiet bij 80% en 90%'],
   ['week', 'Weeklimiet bij 80% en 90%'],
+  ['model', 'Weeklimiet Opus of Sonnet bij 80% en 90%'],
   ['pace', 'Weeklimiet raakt te snel op'],
   ['reset', 'Limiet is gereset'],
   ['news', 'Iets nieuws (bijv. gratis reset)'],
@@ -380,7 +381,6 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      spellcheck: false, // anders haalt Electron bij het starten een woordenboek op bij Google
       backgroundThrottling: false, // verborgen niet afremmen, zodat hij bij tonen meteen goed tekent
     },
   });
@@ -1126,6 +1126,9 @@ app.on('will-quit', () => {
 });
 
 if (IS_PRIMARY) app.whenReady().then(() => {
+  // Geen spellingcontrole: anders haalt Electron bij het starten een woordenboek op bij Google.
+  // (`spellcheck: false` op een venster houdt dat niet tegen.)
+  session.defaultSession.setSpellCheckerLanguages([]);
   if (process.platform === 'darwin' && app.dock) app.dock.hide();
   // Windows toont meldingen alleen met een AppUserModelId (gelijk aan de appId van de installatie).
   if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'nl.zikrullahkafa.claudemeter' : process.execPath);

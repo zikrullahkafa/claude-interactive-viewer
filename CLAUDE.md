@@ -74,12 +74,15 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 - `lib/history.js`: het usage-endpoint geeft alleen de huidige stand; de widget slaat zelf metingen
   op (`limietverloop.jsonl` in userData: tijd, 5 uur, week, aandelen per product) voor de grafieken,
   het verbruik per product en de patronen. Geschiedenis begint dus pas bij installatie. Sinds december
-  2026 ook de resettijden (`fr`, `wr`) en de weeklimieten Opus/Sonnet (`o`, `s`), nog nergens getoond.
+  2026 ook de resettijden (`fr`, `wr`) en de weeklimieten Opus/Sonnet (`o`, `s`), nog niet in de grafieken.
   `productUsage`: percentages en aandelen zijn afgerond en schommelen dus; alleen tellen wat boven de
   hoogste stand van die week uitkomt (elke stijging optellen gaf tot 40% te veel). Een nieuwe week
   herkennen aan `wr`, bij oude regels aan een daling.
 - `lib/alerts.js`: regels voor meldingen (pure functie, getest); `main.js` toont ze en onthoudt wat
-  al gemeld is (`config.notified`, sleutel `soort@ms`). Van de drempels 80/90 alleen de hoogste. Let op: `resets_at` van de API verschuift
+  al gemeld is (`config.notified`, sleutel `soort@ms`). Van de drempels 80/90 alleen de hoogste.
+  `MODEL_LIMITS` (soort `model`): zelfde drempels voor de aparte weeklimieten van Opus en Sonnet, plus
+  "gereset" vanaf 80% (niet samen met de gewone weekreset). Het Help Center noemt (december 2026) alleen
+  nog voor Fable een aparte weeklimiet; onder welk veld die in de API staat, is nog onbekend. Let op: `resets_at` van de API verschuift
   per meting een fractie (microseconden, steeds opnieuw berekend); vergelijk resettijden daarom
   nooit als tekst maar met een marge (5 uur: 1 uur, week: 1 dag). Verborgen wordt elke 5 min
   opgehaald als meldingen aan staan.
@@ -168,6 +171,7 @@ electron-builder gebruikt `build/entitlements.mac.plist` ook bij ad-hoc als het 
 map: pil, alle tabbladen, instelling bewaren, klembord, export, verbergen/tonen, en geen enkele fout of
 waarschuwing. Resultaat en schermafbeeldingen in `dist-smoke/`. `test.yml` draait hem op Windows en Mac
 (schermafbeeldingen bij *Artifacts*). Altijd draaien na een Electron-update: bij 45 vond hij een
-`webContents`-aanroep vlak vóór `loadFile` die voortaan mislukt. `spellcheck: false` op elk venster,
-anders haalt Electron bij het starten een woordenboek op bij Google.
+`webContents`-aanroep vlak vóór `loadFile` die voortaan mislukt. `setSpellCheckerLanguages([])` bij het
+starten, anders haalt Electron een woordenboek op bij Google; `spellcheck: false` op een venster of
+`setSpellCheckerEnabled(false)` houdt dat niet tegen (gemeten met een eigen proxy).
 Prijzen in `lib/pricing.js` bijwerken als Anthropic nieuwe modellen of prijzen uitbrengt.
