@@ -275,7 +275,12 @@ npm run demo
 
 | Bestand | Rol |
 |---|---|
-| `main.js` | venster, systeemvak, sneltoets, periodiek ophalen |
+| `main.js` | start van de app: knoopt de onderdelen uit `main/` aan elkaar |
+| `main/` | alles met Electron: venster, slepen, systeemvak, ophalen, meldingen, instellingen, export |
+| `lib/geometry.js` | maten en posities: pil en paneel, vastklikken aan de rand, een hoek slepen |
+| `lib/settings.js` | instellingen laden en bewaren, met de regels per instelling |
+| `lib/format.js` | teksten en rekenregels van de interface: resttijd, bedragen, tempo van je week |
+| `lib/demo.js` | nepgegevens voor `npm run demo` |
 | `lib/usage.js` | token lezen en vernieuwen, endpoint aanroepen, antwoord normaliseren |
 | `lib/projects.js` | verbruik per map uit de Claude Code- en Cowork-logboeken |
 | `lib/pricing.js` | API-prijzen per model, om verbruik te wegen |
@@ -292,7 +297,7 @@ npm run demo
 | `lib/fullscreen.js` | Windows: merken dat een programma op volledig scherm draait |
 | `lib/updates.js` | nieuwe versies zoeken en installeren |
 | `lib/macupdate.js` | zelf bijwerken op de Mac (dmg downloaden, controleren, omwisselen) |
-| `renderer/` | de interface (pil en paneel) |
+| `renderer/` | de interface (pil en paneel), één script per tabblad |
 | `bin/launch.js` | start de widget losgekoppeld; toont hem weer als hij al draait |
 | `scripts/hook.js` | hook in `~/.claude/settings.json` zetten of verwijderen |
 | `scripts/shortcut.js` | bureaubladiconen maken (Windows: .lnk, macOS: .app) |
