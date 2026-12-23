@@ -16,7 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Mac: een Intel-machine. GitHub heeft sinds november 2026 te weinig Macs met Apple-chip (macos-latest);
+        # die taken worden na 15 minuten wachten afgebroken. macos-15-intel verdwijnt naar verwachting in 2027.
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
