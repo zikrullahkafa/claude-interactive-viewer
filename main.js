@@ -204,6 +204,7 @@ async function exportReport(kind) {
 const NOTIFY_LABELS = [
   ['fiveHour', '5-uurslimiet bij 80% en 90%'],
   ['week', 'Weeklimiet bij 80% en 90%'],
+  ['model', 'Weeklimiet Opus of Sonnet bij 80% en 90%'],
   ['pace', 'Weeklimiet raakt te snel op'],
   ['reset', 'Limiet is gereset'],
   ['news', 'Iets nieuws (bijv. gratis reset)'],

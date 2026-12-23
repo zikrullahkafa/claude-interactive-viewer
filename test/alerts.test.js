@@ -47,6 +47,47 @@ test('resets, nieuwe velden en verlopend tegoed', () => {
   assert.deepStrictEqual(evaluate(prev, curr, { reset: false, news: false, credit: false }, {}, NOW), []);
 });
 
+test('Opus en Sonnet: eigen weeklimiet, elk één keer per drempel', () => {
+  const week = (percent, micro = '100000') => ({ percent, resetsAt: iso(NOW + 3 * 86400e3 - 1, micro) });
+  const first = evaluate(null, usage(10, 20, { sevenDayOpus: week(82.4), sevenDaySonnet: week(95) }), undefined, {}, NOW);
+  assert.deepStrictEqual(keys(first), ['opus:80', 'sonnet:90']);
+  assert.strictEqual(first[0].title, 'Weeklimiet Opus op 82%');
+  assert.strictEqual(first[0].body, 'Is hij vol, dan kun je met een ander model verder. Reset op dinsdag.');
+  let sent = sentFrom(first);
+  // Volgende meting: resettijd een fractie anders, Opus iets verder: niets nieuws.
+  assert.deepStrictEqual(evaluate(null, usage(10, 20, { sevenDayOpus: week(84, '900000'), sevenDaySonnet: week(96, '900000') }), undefined, sent, NOW), []);
+  const ninety = evaluate(null, usage(10, 20, { sevenDayOpus: week(91), sevenDaySonnet: week(97) }), undefined, sent, NOW);
+  assert.deepStrictEqual(keys(ninety), ['opus:90']);
+  sent = { ...sent, ...sentFrom(ninety) };
+  // Een week later telt het opnieuw.
+  const later = { sevenDayOpus: { percent: 81, resetsAt: iso(NOW + 10 * 86400e3, '100000') } };
+  assert.deepStrictEqual(keys(evaluate(null, usage(10, 20, later), undefined, sent, NOW + 7 * 86400e3)), ['opus:80']);
+});
+
+test('Opus en Sonnet: niets als je account die limiet niet heeft of de melding uit staat', () => {
+  assert.deepStrictEqual(evaluate(null, usage(10, 20, { sevenDayOpus: { percent: 0, resetsAt: null }, sevenDaySonnet: null }), undefined, {}, NOW), []);
+  const full = usage(10, 20, { sevenDayOpus: { percent: 100, resetsAt: null } });
+  assert.deepStrictEqual(evaluate(null, full, { model: false }, {}, NOW), []);
+  // Zonder resettijd: wel melden, zonder dag, en niet bij elke meting opnieuw.
+  const a = evaluate(null, full, undefined, {}, NOW);
+  assert.strictEqual(a[0].body, 'Is hij vol, dan kun je met een ander model verder.');
+  assert.deepStrictEqual(evaluate(null, full, undefined, sentFrom(a), NOW + 3 * 60e3), []);
+});
+
+test('Opus gereset: apart gemeld, maar niet samen met de gewone week', () => {
+  const opus = (percent, days) => ({ sevenDayOpus: { percent, resetsAt: new Date(NOW + days * 86400e3).toISOString() } });
+  const only = { fiveHour: false, week: false, pace: false };
+  const prev = usage(10, 50, opus(92, 0));
+  const reset = evaluate(prev, usage(10, 50, opus(1, 7)), only, {}, NOW);
+  assert.deepStrictEqual(keys(reset), ['reset-opus']);
+  assert.strictEqual(reset[0].title, 'Weeklimiet Opus is gereset');
+  assert.deepStrictEqual(evaluate(usage(10, 50, opus(40, 0)), usage(10, 50, opus(1, 7)), only, {}, NOW), [], 'stond niet hoog: niets melden');
+  assert.deepStrictEqual(evaluate(prev, usage(10, 50, opus(1, 7)), { ...only, model: false }, {}, NOW), []);
+  const newWeek = usage(10, 1, opus(1, 7));
+  newWeek.sevenDay.resetsAt = new Date(NOW + 8 * 86400e3).toISOString();
+  assert.deepStrictEqual(keys(evaluate(prev, newWeek, only, {}, NOW)), ['resetwk']);
+});
+
 // Zoals Anthropic de resettijd stuurt: tot op de microseconde, elke meting een fractie anders.
 const iso = (ms, micro) => new Date(ms).toISOString().replace(/\.\d+Z$/, `.${micro}+00:00`);
 

@@ -28,7 +28,8 @@ hebt gebruikt. Hij start automatisch mee als je Claude Code opent.
 - **Exporteren:** een overzicht van de laatste 4 weken als PDF (per week, per dag en per map) of de
   cijfers per dag als CSV voor Excel (puntkomma's en decimale komma's, zoals Nederlandse Excel verwacht).
 - **Meldingen** (Windows/Mac): één keer per limietvenster bij 80% en één keer bij 90% van je 5-uurs- of weeklimiet
-  (is de eerste meting al boven 90%, dan alleen die van 90%), als je week te snel
+  (is de eerste meting al boven 90%, dan alleen die van 90%). Heeft je account een aparte weeklimiet
+  voor Opus of Sonnet, dan krijg je daar dezelfde meldingen voor. Verder een melding als je week te snel
   opraakt, na een reset, bij iets nieuws in je account (zoals een gratis reset) en als je cloudtegoed
   bijna verloopt. Per soort aan of uit in de instellingen. Verborgen kijkt de widget elke
   5 minuten (anders elke 3).
