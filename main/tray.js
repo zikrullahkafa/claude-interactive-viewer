@@ -144,7 +144,9 @@ function createTray(a) {
     // macOS kleurt template-iconen zelf mee met de menubalk
     icon = nativeImage.createFromPath(asset(IS_MAC ? 'trayTemplate.png' : 'tray.png'));
     tray = new Tray(icon);
-    tray.on('click', showWidget); // klik op het icoon = altijd tevoorschijn (verbergen: × of het menu)
+    // Klik op het icoon = altijd tevoorschijn (verbergen: × of het menu). Op de Mac opent de klik ook het menu,
+    // en blijft het programma waar je in werkt actief.
+    tray.on('click', () => showWidget({ focus: !IS_MAC }));
     // Muis op het icoon (Mac: menubalk, Windows: systeemvak) = je kijkt: zo nodig verversen.
     tray.on(IS_MAC ? 'mouse-enter' : 'mouse-move', () => actions.refreshIfStale());
     updateTray();

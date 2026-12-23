@@ -81,6 +81,15 @@ app.whenReady().then(async () => {
     await wait(700);
   };
 
+  // Echte toetsaanslag, zodat ook de volgorde van Tab en de focus meetellen.
+  const press = async (keyCode) => {
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode });
+    if (keyCode === 'Enter') win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' });
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode });
+    await wait(500);
+  };
+  const focused = () => js(`(() => { const e = document.activeElement; return e.id || e.dataset.view || (e.dataset.path ? 'map' : e.tagName); })()`);
+
   await wait(1500);
   check('pil heeft de juiste maat', size() === '216x64', size());
   const pill = await js(`document.getElementById('pill').innerText`);
@@ -89,6 +98,15 @@ app.whenReady().then(async () => {
 
   await click('#pill');
   check('klik op de pil opent het paneel', size() === '340x560', size());
+  // De langste gewone tekst naast het abonnement: niet afgekapt en niet onder de knoppen door.
+  const head = await js(`(() => {
+    const u = document.getElementById('updated'), old = u.textContent;
+    u.textContent = '59 min geleden';
+    const r = { room: Math.round(document.querySelector('.actions').getBoundingClientRect().x - u.getBoundingClientRect().right), cut: u.scrollWidth > u.clientWidth };
+    u.textContent = old;
+    return r;
+  })()`);
+  check('bovenbalk: tekst past naast de knoppen', head.room >= 4 && !head.cut, `${head.room} px over, afgekapt: ${head.cut}`);
   for (const [i, view] of ['limits', 'trend', 'projects', 'tips'].entries()) {
     await click(`.tab[data-view="${view}"]`);
     const r = await js(`(() => { const v = document.querySelector('.view[data-view="${view}"]'); return { shown: !v.hidden && v.offsetHeight > 0, text: v.innerText.length, svg: v.querySelectorAll('svg').length }; })()`);
@@ -118,6 +136,24 @@ app.whenReady().then(async () => {
     const content = r.ok ? fs.readFileSync(file, 'utf8') : '';
     check(`export naar ${kind}`, content.startsWith(start) && content.length > 500, `${content.length} tekens`);
   }
+
+  // Zonder muis: inklappen, weer openen, naar Mappen en een map openklappen.
+  win.focus();
+  await wait(300);
+  await press('Escape');
+  check('Esc klapt in, focus op de pil', size() === '216x64' && (await focused()) === 'pill', `${size()}, ${await focused()}`);
+  await shot('8-pil-focus');
+  await press('Enter');
+  check('Enter opent het paneel', size() === '340x560', `${size()}, ${await focused()}`);
+  await press('Enter'); // het tandwiel heeft de focus: terug uit de instellingen
+  await js(`document.querySelector('.tab[data-view="projects"]').focus()`);
+  await press('Enter');
+  await wait(500);
+  for (let i = 0; i < 8 && (await focused()) !== 'map'; i++) await press('Tab');
+  await press('Enter');
+  const folder = await js(`(() => { const p = document.querySelector('.proj'); return { open: p.classList.contains('open'), aria: p.querySelector('.proj-top').getAttribute('aria-expanded') }; })()`);
+  check('map openen met Tab en Enter', (await focused()) === 'map' && folder.open && folder.aria === 'true', `${await focused()}, open: ${folder.open}`);
+  await shot('9-map-focus');
 
   await js(`window.widget.hide()`);
   await wait(500);

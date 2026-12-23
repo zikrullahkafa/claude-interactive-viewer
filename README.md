@@ -208,6 +208,7 @@ lukt. Ontbreekt een van de geheimen, dan stopt de release met een melding welke.
 | Wat | Hoe |
 |---|---|
 | Inklappen | klik op de bovenbalk van het paneel (bij „Claude Meter”), of `Esc` |
+| Met het toetsenbord | open de widget met zijn icoon, druk op `Tab` tot de pil een rand krijgt en dan op `Enter`; daarna met `Tab` door de knoppen en mappen, `Enter` om te kiezen, `Esc` om in te klappen |
 | Groter of kleiner | sleep aan een hoek (de grepen verschijnen als je muis boven de widget is) |
 | Verbergen | ×-knop in het paneel, of rechtermuisknop → Verbergen (de eerste keer legt een melding uit hoe je hem terughaalt) |
 | Weer tonen | klik op het icoon in het systeemvak (Mac: menubalk → *Widget tonen*); dat haalt hem altijd tevoorschijn, ook als hij achter een venster of op een losgekoppeld scherm stond. Of de sneltoets (standaard `Ctrl+Alt+U`, op de Mac `⌘⌥U`; te wijzigen in de instellingen), of start Claude Code opnieuw |
@@ -216,7 +217,8 @@ lukt. Ontbreekt een van de geheimen, dan stopt de release met een melding welke.
 In het systeemvakmenu kun je ook “Altijd bovenop” uitzetten.
 
 De widget start nooit vanzelf met Windows; hij draait alleen als jij hem opent (icoon, Claude Code).
-Verborgen haalt hij alleen gegevens op als er meldingen aan staan.
+Verborgen haalt hij alleen gegevens op als er meldingen aan staan of als je stand in het systeemvak
+(Mac: de menubalk) te zien is. Zet je allebei uit, dan doet hij verborgen niets.
 
 Niet meer meestarten met Claude Code: zet het uit in de instellingen (ontwikkelversie:
 `npm run uninstall-hook`).
@@ -304,3 +306,8 @@ npm run demo
 | `scripts/check-release.js` | controleert of een release compleet is voordat hij openbaar wordt |
 | `electron-builder.config.js` | bouwinstellingen: Mac echt ondertekenen en notariseren als de geheimen er zijn |
 | `build/entitlements.mac.plist` | rechten van de Mac-app bij echte ondertekening |
+
+## Licentie
+
+[MIT](LICENSE): je mag de code gebruiken, aanpassen en verspreiden, zolang de licentietekst erbij blijft.
+Claude Meter is een eigen project en hoort niet bij Anthropic.

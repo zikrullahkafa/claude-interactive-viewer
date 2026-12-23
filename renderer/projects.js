@@ -7,6 +7,8 @@ const openProjects = new Set();
 
 function renderProjects(data) {
   const list = $('#proj-list');
+  // De lijst wordt elke 2 minuten opnieuw opgebouwd: de focus blijft op dezelfde map staan.
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.path : null;
   list.replaceChildren();
   $('#proj-cost').textContent = money(data.cost || 0);
   $('#proj-count').textContent = `${formatTokens(data.total)} tokens · ${data.projects.length === 1 ? '1 map' : `${data.projects.length} mappen`}`;
@@ -34,9 +36,10 @@ function renderProjects(data) {
   const max = data.projects[0].cost || data.projects[0].tokens;
   for (const p of data.projects) {
     const li = el('li', 'proj');
-    li.classList.toggle('open', openProjects.has(p.path));
     li.title = p.path;
-    const top = el('div', 'proj-top');
+    const top = el('button', 'proj-top'); // Enter of spatie klikt; de klik geldt voor de hele regel
+    top.type = 'button';
+    top.dataset.path = p.path;
     const name = el('span', 'proj-name', p.name);
     name.prepend(el('i', `src src-${p.source.toLowerCase()}`, p.source));
     top.append(name, el('span', 'proj-tokens', money(p.cost)));
@@ -68,12 +71,18 @@ function renderProjects(data) {
     }
     detail.append(el('span', 'path', p.path));
     li.append(top, bar, meta, detail);
+    const showOpen = () => {
+      li.classList.toggle('open', openProjects.has(p.path));
+      top.setAttribute('aria-expanded', openProjects.has(p.path));
+    };
     li.addEventListener('click', () => {
       if (openProjects.has(p.path)) openProjects.delete(p.path);
       else openProjects.add(p.path);
-      li.classList.toggle('open');
+      showOpen();
     });
+    showOpen();
     list.append(li);
+    if (p.path === focused) top.focus();
   }
 }
 
