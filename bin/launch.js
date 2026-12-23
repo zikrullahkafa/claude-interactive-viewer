@@ -11,7 +11,7 @@ try {
   const electron = require('electron'); // vanuit Node: pad naar het Electron-programma
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(electron, [path.join(__dirname, '..'), ...process.argv.slice(2).filter((a) => a !== '--claude-usage-widget')], {
+  const child = spawn(electron, [path.join(__dirname, '..'), ...process.argv.slice(2)], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,

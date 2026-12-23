@@ -24,6 +24,7 @@ function render() {
 
   const sub = $('#updated');
   sub.textContent = formatAgo(u.fetchedAt);
+  sub.title = u.fetchedAt ? `Bijgewerkt op ${dateFmt.format(new Date(u.fetchedAt))}` : '';
   sub.classList.toggle('failed', !!state.error);
   sub.classList.toggle('stale', !state.error && (!u.fetchedAt || Date.now() - new Date(u.fetchedAt) > 10 * 60e3));
 }
@@ -48,7 +49,9 @@ function renderPill(u) {
   const logBtn = $('#pill-log');
   logBtn.classList.toggle('alert', !!state.error);
   logBtn.title = state.error ? `Er ging iets mis: ${state.error.message}\nKlik om het foutenlogboek te openen` : 'Foutenlogboek openen';
-  pill.title = `5 uur ${pctText(u.fiveHour)} · week ${pctText(u.sevenDay)}\nKlik voor details, sleep om te verplaatsen`;
+  const stand = `5 uur ${pctText(u.fiveHour)} · week ${pctText(u.sevenDay)}`;
+  pill.title = `${stand}\nKlik voor details, sleep om te verplaatsen`;
+  pill.setAttribute('aria-label', `Claude-limieten: ${stand}. Openen`);
 }
 
 // Balk bovenaan: haal je de reset in dit tempo?

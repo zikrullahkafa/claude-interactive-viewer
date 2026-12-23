@@ -100,6 +100,10 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 - Verbergen/tonen: klik op het systeemvakicoon toont altijd (geen wissel); `showWidget` zet het
   venster terug op een zichtbaar scherm, opnieuw bovenop (`moveTop`) en stuurt `shown` (even helder).
   De eerste keer verbergen met × geeft één melding hoe je hem terughaalt (`config.hideHintShown`).
+- Toetsenbord: de pil is `role="button"` (Enter/spatie opent, Esc klapt in; de focus gaat mee, `renderer/panel.js`),
+  een map in Mappen is een echte knop (`.proj-top`). `showWidget({ focus: true })` alleen als de gebruiker de
+  widget zelf met een icoon opent (bureaublad, *Apps*, systeemvak op Windows); bij de sneltoets, een melding of de
+  Claude Code-hook (`startedByClaude`) niet, want dan is hij in een ander programma aan het typen.
 - `lib/updates.js`: Windows via electron-updater. Mac via `lib/macupdate.js` (Squirrel.Mac kan
   niet zonder echte ondertekening): dmg uit de release downloaden, sha512 uit `latest-mac.yml`
   controleren, met `hdiutil`/`ditto` uitpakken en versie nakijken (`defaults read`); na klikken

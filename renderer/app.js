@@ -57,9 +57,6 @@ $('#btn-hide').addEventListener('click', () => {
   collapse();
   window.widget.hide();
 });
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') collapse();
-});
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   window.widget.contextMenu();

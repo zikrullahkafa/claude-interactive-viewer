@@ -87,7 +87,9 @@ function createWindow() {
 
 // ---------- tonen en verbergen ----------
 
-function showWidget() {
+// `focus`: ook het toetsenbord naar de widget. Alleen als je hem zelf opent met een icoon; anders (sneltoets,
+// Claude Code, melding) typ je gewoon door in het programma waar je mee bezig was.
+function showWidget({ focus = false } = {}) {
   hiddenForFullscreen = false; // zelf getoond tijdens volledig scherm: straks niet vanzelf terugzetten
   if (!win) createWindow();
   else {
@@ -95,7 +97,8 @@ function showWidget() {
     const b = clamp(win.getBounds());
     win.setBounds(b);
     if (!expanded) pillPos = { x: b.x, y: b.y };
-    win.showInactive();
+    if (focus) win.show();
+    else win.showInactive();
     // Windows vergeet na verbergen soms 'altijd bovenop': opnieuw zetten en naar voren halen,
     // anders verschijnt de widget achter andere vensters en lijkt hij weg.
     applyOnTop();

@@ -85,6 +85,21 @@ function draggable(target, onClick) {
 draggable(pill, expand);
 draggable($('.panel-head'), () => collapse()); // klik op de bovenbalk = inklappen, slepen = verplaatsen
 
+// ---------- toetsenbord ----------
+// Enter of spatie opent de pil, Escape klapt het paneel weer in. De focus gaat mee, zodat je met Tab verder kunt.
+
+pill.addEventListener('keydown', (e) => {
+  if (e.target !== pill || (e.key !== 'Enter' && e.key !== ' ')) return; // de logboekknop doet zijn eigen ding
+  e.preventDefault();
+  expand();
+  ($('.tab.active') || $('#btn-settings')).focus();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !isExpanded) return;
+  collapse();
+  pill.focus();
+});
+
 // ---------- formaat: aan een hoek slepen ----------
 // Het hoofdproces schaalt het hele venster (zoom), dus de verhoudingen blijven gelijk.
 

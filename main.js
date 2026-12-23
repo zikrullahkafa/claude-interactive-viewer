@@ -64,12 +64,12 @@ registerIpc();
 
 // Opnieuw starten (bureaubladicoon, Claude-hook) = weer tonen
 app.on('second-instance', (_e, argv) => {
-  showWidget();
+  showWidget({ focus: !claude.startedByClaude(argv) });
   claude.openClaudeApp(argv);
 });
 // macOS start geen tweede proces als je het icoon aanklikt, maar stuurt 'activate'.
 app.on('activate', () => {
-  if (app.isReady()) showWidget();
+  if (app.isReady()) showWidget({ focus: true });
 });
 app.on('window-all-closed', (e) => e.preventDefault());
 app.on('will-quit', () => {

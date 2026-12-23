@@ -37,7 +37,7 @@ test('resttijd op de pil en in het paneel', () => {
 
 test('hoe lang geleden bijgewerkt', () => {
   const ago = (ms) => f.formatAgo(iso(NOW - ms), NOW);
-  assert.deepStrictEqual([ago(10e3), ago(5 * MIN), ago(3 * HOUR)], ['Zojuist bijgewerkt', '5 min geleden', '3 uur geleden']);
+  assert.deepStrictEqual([ago(10e3), ago(5 * MIN), ago(3 * HOUR)], ['Zojuist', '5 min geleden', '3 uur geleden']);
   assert.strictEqual(f.formatAgo(null), 'Nog niet bijgewerkt');
 });
 

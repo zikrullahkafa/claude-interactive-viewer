@@ -56,12 +56,14 @@ function findClaudeAppId() {
   });
 }
 
+// Gestart door de hook van Claude Code: dan ben je daar aan het werk.
+const startedByClaude = (argv) => argv.includes(`--${hook.MARKER}`);
+
 // Via de oude snelkoppeling "Claude + Meter" (--with-claude=<AppID>) of de instelling, maar niet
 // als Claude Code ons start (dan draait Claude al).
 async function openClaudeApp(argv) {
   const arg = argv.find((a) => a.startsWith('--with-claude'));
-  const fromHook = argv.includes(`--${hook.MARKER}`);
-  if (!arg && (!config.openClaude || fromHook)) return;
+  if (!arg && (!config.openClaude || startedByClaude(argv))) return;
   const appId = (arg && arg.split('=')[1]) || (await findClaudeAppId());
   let cmd = null;
   if (IS_WINDOWS && appId) cmd = ['explorer.exe', [`shell:AppsFolder\\${appId}`]];
@@ -119,5 +121,5 @@ function removeLegacyLoginItem() {
 
 module.exports = {
   setHookEnabled, offerHook, hookStatus: hook.hookStatus, hookAvailable: hook.claudeCodeInstalled,
-  openClaudeApp, openLogin, openLogCheck, removeLegacyLoginItem,
+  startedByClaude, openClaudeApp, openLogin, openLogCheck, removeLegacyLoginItem,
 };
