@@ -2,17 +2,29 @@
 # Start: een tag v* pushen, of handmatig via Actions -> Release -> Run workflow.
 # De versie komt uit package.json; de geïnstalleerde apps zien de nieuwe release vanzelf.
 #
-# Eerst maakt één taak de release aan; daarna uploaden de bouwtaken alleen bestanden.
-# (electron-builder liet meerdere uploads tegelijk de release aanmaken, wat mislukte.)
+# Volgorde: 1. een concept aanmaken (alleen zichtbaar voor jou), 2. Windows en Mac bouwen en uploaden,
+# 3. controleren of alles erin staat en dan pas openbaar maken. Mislukt er een bouw, dan blijft het een
+# concept en merken de geïnstalleerde apps er niets van: kies dan "Re-run failed jobs".
+# Een proefrun (vinkje bij Run workflow) doet alles behalve openbaar maken; mag vanaf elke branch.
 name: Release
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      proef:
+        description: 'Proefrun: wel bouwen en controleren, niet openbaar maken'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+
+# Nooit twee releases door elkaar.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -23,14 +35,44 @@ jobs:
       - uses: actions/checkout@v5
       - id: v
         run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - name: Release aanmaken (als hij nog niet bestaat)
+      - name: Controleren of deze versie uitgebracht mag worden
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+          PROEF: ${{ inputs.proef }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME hoort niet bij versie ${TAG#v} in package.json"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" != tag ] && [ "$GITHUB_REF_NAME" != main ] && [ "$PROEF" != true ]; then
+            echo "::error::Uitbrengen kan alleen vanaf main. Kies main, of zet het vinkje bij Proefrun."
+            exit 1
+          fi
+      - name: Concept aanmaken (of een eerder concept hergebruiken)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.v.outputs.tag }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "${TAG#v}" \
-              --notes "Download **Claude-Meter-Setup-${TAG#v}.exe** voor Windows of **Claude-Meter-${TAG#v}.dmg** voor de Mac."
+          # "release not found" is gewoon een nieuwe versie; bij elke andere fout stoppen.
+          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>&1) || true
+          case "$state" in
+            *"release not found"*)
+              gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "${TAG#v}" \
+                --notes "Download **Claude-Meter-Setup-${TAG#v}.exe** voor Windows of **Claude-Meter-${TAG#v}.dmg** voor de Mac."
+              ;;
+            true)
+              echo "Er staat al een concept voor $TAG; dat wordt bijgewerkt."
+              gh release edit "$TAG" --draft --target "$GITHUB_SHA"
+              ;;
+            false)
+              echo "::error::Versie ${TAG#v} is al uitgebracht. Verhoog eerst version in package.json."
+              exit 1
+              ;;
+            *)
+              echo "::error::Kon de releases niet bekijken: $state"
+              exit 1
+              ;;
+          esac
 
   build:
     needs: release
@@ -100,8 +142,31 @@ jobs:
             # Ad-hoc: alleen ter informatie, de release gaat door zoals voorheen.
             codesign --verify --deep --strict --verbose=2 "$app" || echo "::warning::Ad-hoc handtekening niet strikt geldig"
           fi
-      - name: Uploaden naar de release
+      - name: Uploaden naar het concept
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.release.outputs.tag }}" ${{ matrix.files }} --clobber
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh release upload "$TAG" ${{ matrix.files }} --clobber
+
+  # Draait alleen als Windows en Mac allebei gelukt zijn.
+  publish:
+    needs: [release, build]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Controleren of de release compleet is
+        run: |
+          gh release download "$TAG" --dir "$RUNNER_TEMP/release"
+          node scripts/check-release.js "$RUNNER_TEMP/release" "${TAG#v}"
+      - name: Openbaar maken
+        if: ${{ !inputs.proef }}
+        run: |
+          gh release edit "$TAG" --draft=false --latest
+          echo "Versie ${TAG#v} is uitgebracht: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Proefrun
+        if: ${{ inputs.proef }}
+        run: echo "Proefrun geslaagd. ${TAG#v} staat als concept klaar en is niet openbaar." >> "$GITHUB_STEP_SUMMARY"

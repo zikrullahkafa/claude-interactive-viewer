@@ -18,7 +18,15 @@ test('drempels 5 uur en week, één keer per venster', () => {
   assert.deepStrictEqual(keys(a), ['5h:80']);
   const sent = sentFrom(a);
   assert.deepStrictEqual(evaluate(null, usage(86, 20), undefined, sent, NOW), []);
-  assert.deepStrictEqual(keys(evaluate(null, usage(92, 91), undefined, sent, NOW)), ['5h:90', 'wk:80', 'wk:90']);
+  assert.deepStrictEqual(keys(evaluate(null, usage(92, 91), undefined, sent, NOW)), ['5h:90', 'wk:90']);
+});
+
+test('eerste meting al boven 90%: één melding, niet ook nog die van 80%', () => {
+  const first = evaluate(null, usage(93, 95), undefined, {}, NOW);
+  assert.deepStrictEqual(keys(first), ['5h:90', 'wk:90']);
+  assert.match(first[0].body, /^Je hebt 90% /);
+  // Zakt het daarna iets, dan komt 80% niet alsnog.
+  assert.deepStrictEqual(evaluate(null, usage(89, 88), { pace: false }, sentFrom(first), NOW), []);
 });
 
 test('tempo: waarschuwen als de week te snel opraakt', () => {

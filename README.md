@@ -27,7 +27,8 @@ hebt gebruikt. Hij start automatisch mee als je Claude Code opent.
   een testmelding, exporteren en zoeken naar updates.
 - **Exporteren:** een overzicht van de laatste 4 weken als PDF (per week, per dag en per map) of de
   cijfers per dag als CSV voor Excel (puntkomma's en decimale komma's, zoals Nederlandse Excel verwacht).
-- **Meldingen** (Windows/Mac): één keer per limietvenster bij 80% en één keer bij 90% van je 5-uurs- of weeklimiet, als je week te snel
+- **Meldingen** (Windows/Mac): één keer per limietvenster bij 80% en één keer bij 90% van je 5-uurs- of weeklimiet
+  (is de eerste meting al boven 90%, dan alleen die van 90%), als je week te snel
   opraakt, na een reset, bij iets nieuws in je account (zoals een gratis reset) en als je cloudtegoed
   bijna verloopt. Per soort aan of uit in de instellingen. Verborgen kijkt de widget elke
   5 minuten (anders elke 3).
@@ -132,8 +133,17 @@ npm start            # of: npm run setup voor hook + bureaubladiconen van de ont
 ```
 
 Een nieuwe release maken: verhoog `version` in `package.json`, zet het op `main` en start op GitHub
-*Actions* → *Release* → *Run workflow* (of push een tag `v<versie>`). De workflow bouwt de Windows-
-en Mac-versie en publiceert ze.
+*Actions* → *Release* → *Run workflow* (of push een tag `v<versie>`). De workflow maakt eerst een
+concept dat alleen jij ziet, bouwt de Windows- en Mac-versie en controleert of alles erin staat. Pas
+dan wordt de release openbaar en zien de geïnstalleerde apps hem.
+
+- **Mislukt er een bouw?** Dan blijft het een concept en merkt niemand er iets van. Open de mislukte
+  run en kies *Re-run failed jobs*.
+- **Eerst proberen?** Zet bij *Run workflow* het vinkje *Proefrun*: alles wordt gebouwd en
+  gecontroleerd, maar niet openbaar gemaakt. Dat mag vanaf elke branch; echt uitbrengen alleen vanaf
+  `main`.
+- **Versie al uitgebracht?** Dan stopt de workflow met de melding dat je `version` moet verhogen;
+  bestanden van een openbare release worden nooit overschreven.
 
 ### Apple-ondertekening instellen (eenmalig)
 
@@ -258,6 +268,7 @@ gewoon door.
 
 ```bash
 npm test     # unit-tests voor het ophalen en voor de hook-installer
+npm run test:app # start de echte app in demomodus en loopt alle schermen na (zie dist-smoke/)
 npm run demo
 ```
 
@@ -268,6 +279,7 @@ npm run demo
 | `lib/projects.js` | verbruik per map uit de Claude Code- en Cowork-logboeken |
 | `lib/pricing.js` | API-prijzen per model, om verbruik te wegen |
 | `lib/history.js` | eigen metingen van de limieten opslaan voor de grafiek |
+| `lib/safefile.js` | instellingen en metingen zo opslaan dat er nooit een half bestand achterblijft |
 | `lib/report.js` | overzicht voor export (CSV en HTML voor de PDF) |
 | `lib/shortcut.js` | toetscombinatie omzetten naar een sneltoets en terug |
 | `lib/alerts.js` | regels voor meldingen en stille uren |
@@ -283,5 +295,6 @@ npm run demo
 | `bin/launch.js` | start de widget losgekoppeld; toont hem weer als hij al draait |
 | `scripts/hook.js` | hook in `~/.claude/settings.json` zetten of verwijderen |
 | `scripts/shortcut.js` | bureaubladiconen maken (Windows: .lnk, macOS: .app) |
+| `scripts/check-release.js` | controleert of een release compleet is voordat hij openbaar wordt |
 | `electron-builder.config.js` | bouwinstellingen: Mac echt ondertekenen en notariseren als de geheimen er zijn |
 | `build/entitlements.mac.plist` | rechten van de Mac-app bij echte ondertekening |

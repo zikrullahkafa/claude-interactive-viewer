@@ -18,8 +18,17 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   ingelogd). Lezen geweigerd of geen antwoord: code `keychain`, eigen melding, geen inlogverzoek.
 - `lib/projects.js` leest lokale sessielogboeken (Claude Code `~/.claude/projects`, Cowork
   `local-agent-mode-sessions`) en telt per map, gewogen met `lib/pricing.js` (API-prijzen per model).
+  Elk antwoord (message.id + requestId) telt één keer over alle bestanden heen: een vertakte sessie
+  (`/branch`) kopieert het gesprek naar een nieuw logboek.
+- `lib/pricing.js`: één regel per modelversie, nooit op voorvoegsel (Opus 5.6 viel zo stil onder de prijs
+  van Opus 5). Onbekende versie: prijs van de nieuwste uit de familie; onbekende familie: $0. Beide
+  meldt het tabblad Mappen (`priceNote`). Ook: Haiku 5.5 boven 100.000 prompttokens, snelle modus
+  (`usage.speed`), zoeken op het web.
+- `lib/safefile.js`: `widget.json` en het opschonen van `limietverloop.jsonl` via een tijdelijk bestand
+  plus hernoemen. Instellingen onleesbaar: standaard gebruiken, loggen, en `hookOffered` aan laten.
 - `main.js`: venster (pil ↔ paneel), systeemvak/menubalk, sneltoets Ctrl/⌘+Alt+U, thema, polling
-  (zichtbaar elke 3 min, verborgen elke 5 min als meldingen aan staan; 10 min na een 429). De regels
+  (zichtbaar elke 3 min, verborgen elke 5 min als meldingen aan staan; 10 min na een 429, langer als
+  `retry-after` dat vraagt, hooguit een uur; de pauze geldt ook voor zelf klikken, tonen en ontwaken). De regels
   voor wanneer er opgehaald wordt staan in `lib/refresher.js` (`createRefresher`, getest met een
   nepklok in `test/refresher.test.js`); `main.js` geeft alleen ophalen, verwerken en zichtbaarheid
   mee. Nooit twee verzoeken tegelijk, anders vernieuwen ze allebei het token; één meting duurt
@@ -64,9 +73,13 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   systeemvakmenu, instellingen. Nooit in de demo.
 - `lib/history.js`: het usage-endpoint geeft alleen de huidige stand; de widget slaat zelf metingen
   op (`limietverloop.jsonl` in userData: tijd, 5 uur, week, aandelen per product) voor de grafieken,
-  het verbruik per product en de patronen. Geschiedenis begint dus pas bij installatie.
+  het verbruik per product en de patronen. Geschiedenis begint dus pas bij installatie. Sinds december
+  2026 ook de resettijden (`fr`, `wr`) en de weeklimieten Opus/Sonnet (`o`, `s`), nog nergens getoond.
+  `productUsage`: percentages en aandelen zijn afgerond en schommelen dus; alleen tellen wat boven de
+  hoogste stand van die week uitkomt (elke stijging optellen gaf tot 40% te veel). Een nieuwe week
+  herkennen aan `wr`, bij oude regels aan een daling.
 - `lib/alerts.js`: regels voor meldingen (pure functie, getest); `main.js` toont ze en onthoudt wat
-  al gemeld is (`config.notified`, sleutel `soort@ms`). Let op: `resets_at` van de API verschuift
+  al gemeld is (`config.notified`, sleutel `soort@ms`). Van de drempels 80/90 alleen de hoogste. Let op: `resets_at` van de API verschuift
   per meting een fractie (microseconden, steeds opnieuw berekend); vergelijk resettijden daarom
   nooit als tekst maar met een marge (5 uur: 1 uur, week: 1 dag). Verborgen wordt elke 5 min
   opgehaald als meldingen aan staan.
@@ -79,6 +92,7 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   wisselt een los shellscript de app om (oude terug bij een fout) en start hem met `open`. Kan de
   app zichzelf niet vervangen (niet schrijfbaar, AppTranslocation), dan downloadpagina.
   Alleen bij opstarten (na 15 s) en via *Controleren* in de instellingen; geen periodieke controle.
+  "Je hebt de nieuwste versie" alleen na een geslaagde controle (`describeUpdate`, `checkState`).
 - `lib/tips.js`: inhoud van het tabblad Tips (pure functie, getest; ook als `<script>` in de renderer,
   dan `window.Tips`). Per tip: wat, waarom, stappen (tekst, `prompt` of `cmd` met kopieerknop),
   effect 1–3 met uitleg. Knopnamen en commando's komen uit Anthropic's Help Center en Claude
@@ -86,7 +100,8 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   Effecten zijn schattingen (API-prijzen, eigen logboeken), nooit verzonnen percentages.
 - Volledig scherm: `config.hideInFullscreen`. Windows: `lib/fullscreen.js` (PowerShell-lusje met
   `SHQueryUserNotificationState`, status 2/3/4; niet 7, want dat is elke Store-app zoals Claude;
-  stopt als de app-PID weg is). macOS: `setVisibleOnAllWorkspaces(..., { visibleOnFullScreen })`.
+  stopt als de app-PID weg is; stopt PowerShell zelf, dan 3 keer per 10 min opnieuw starten en anders
+  de widget terugzetten). macOS: `setVisibleOnAllWorkspaces(..., { visibleOnFullScreen })`.
   Alleen terugzetten wat we zelf verborgen (`hiddenForFullscreen`).
 - `lib/trayicon.js`: stand buiten de widget (`config.trayStatus`: both/fiveHour/sevenDay/off).
   macOS: `tray.setTitle` in de menubalk; Windows/Linux: ringicoon als PNG (eigen encoder, geen
@@ -96,7 +111,8 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   `'none'`), opnemen in de renderer, omzetten in `lib/shortcut.js`. Stille uren: `config.quietHours`
   (`lib/alerts.js` `inQuietHours`); tijdens stille uren wordt niets als gemeld onthouden.
 - `lib/report.js`: export van de laatste 4 weken; CSV met `;` en decimale komma (Nederlandse Excel),
-  PDF via een verborgen venster en `printToPDF`.
+  PDF via een verborgen venster en `printToPDF`. Weken lopen van reset tot reset: `buildWeeks` splitst de
+  resetdag op dat tijdstip en krijgt de lokale tijdlijn per uur (niet per dag).
 - `scripts/hook.js` (SessionStart-hook), `scripts/shortcut.js` (bureaubladiconen .lnk / .app).
 
 ## Wat we hebben ontdekt (oktober 2026)
@@ -125,6 +141,10 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 ## Uitbrengen
 
 `package.json` → `version` verhogen, op `main` zetten, dan workflow *Release* (handmatig of tag `v*`).
+Volgorde: concept aanmaken → Windows en Mac bouwen en uploaden → `scripts/check-release.js` (alle
+bestanden, versie, sha512) → openbaar maken. Mislukt een bouw, dan blijft het een concept: *Re-run failed
+jobs*. Een al openbare versie wordt geweigerd. Invoer `proef` (proefrun): alles behalve openbaar maken,
+vanaf elke branch; echt uitbrengen alleen vanaf `main` of met een tag die bij de versie hoort.
 electron-builder bouwt NSIS (Windows, werkt zichzelf bij via electron-updater) en een universele
 dmg (Mac, ad-hoc ondertekend; werkt zichzelf bij via `lib/macupdate.js`, dus de dmg-naam en
 `latest-mac.yml` moeten in elke release zitten). Eerste start van de geïnstalleerde app zet de Claude Code-hook aan
@@ -144,4 +164,10 @@ electron-builder gebruikt `build/entitlements.mac.plist` ook bij ad-hoc als het 
 ## Testen
 
 `npm test` (node:test, geen extra pakketten). `npm run demo` toont de widget met nepgegevens.
+`npm run test:app` (`test/app/smoke.js`): rooktest met de echte app in demomodus en een tijdelijke
+map: pil, alle tabbladen, instelling bewaren, klembord, export, verbergen/tonen, en geen enkele fout of
+waarschuwing. Resultaat en schermafbeeldingen in `dist-smoke/`. `test.yml` draait hem op Windows en Mac
+(schermafbeeldingen bij *Artifacts*). Altijd draaien na een Electron-update: bij 45 vond hij een
+`webContents`-aanroep vlak vóór `loadFile` die voortaan mislukt. `spellcheck: false` op elk venster,
+anders haalt Electron bij het starten een woordenboek op bij Google.
 Prijzen in `lib/pricing.js` bijwerken als Anthropic nieuwe modellen of prijzen uitbrengt.

@@ -1,5 +1,7 @@
 # Draait de tests op Windows, macOS en Linux bij elke PR (en handmatig).
 # Op de Mac test dit ook het uitpakken van een echte dmg voor het zelf bijwerken.
+# Op Windows en Mac start daarna de echte app (test/app/smoke.js); de schermafbeeldingen staan
+# onderaan de run bij Artifacts.
 name: Tests
 
 on:
@@ -26,3 +28,15 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - run: npm test
+      - name: App starten en nalopen
+        if: runner.os != 'Linux'
+        timeout-minutes: 5
+        run: npm run test:app
+      - name: Schermafbeeldingen bewaren
+        if: always() && runner.os != 'Linux'
+        uses: actions/upload-artifact@v5
+        with:
+          name: app-${{ runner.os }}
+          path: dist-smoke
+          if-no-files-found: ignore
+          retention-days: 14

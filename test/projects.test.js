@@ -75,7 +75,7 @@ test('weegt kosten per model en telt effort en denktokens', async () => {
   );
   const r = await projectUsage(Date.now() - 86400e3);
   const p = r.projects[0];
-  assert.strictEqual(Math.round(p.cost * 100) / 100, 4 + 10 + 0.2); // Opus 5.5 invoer, Sonnet 5.5 uitvoer + cache lezen
+  assert.strictEqual(Math.round(p.cost * 100) / 100, 4 + 10 + 0.1); // Opus 5.5 invoer, Sonnet 5.5 uitvoer + cache lezen
   assert.strictEqual(p.thinking, 4e5);
   assert.deepStrictEqual(p.efforts.map((e) => e.name), ['medium', 'high']);
   assert.strictEqual(r.summary.models[0].name, 'Sonnet');
@@ -155,4 +155,56 @@ test('tijdlijn per dag en per uur, met Overig na vier mappen', async () => {
   assert.strictEqual(hour.timeline.bucket, 'hour');
   assert.strictEqual(hour.timeline.starts.length, 6);
   assert.strictEqual(sum(hour.timeline.series[0]), 6000); // het bericht van 30 uur geleden valt erbuiten
+});
+
+test('vertakte sessie: gekopieerde antwoorden tellen één keer, over bestanden heen', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cuw-p-'));
+  process.env.CLAUDE_CONFIG_DIR = base;
+  const dir = path.join(base, 'projects', 'p');
+  fs.mkdirSync(dir, { recursive: true });
+  const shared = reply(1, 'claude-opus-5-6', { output_tokens: 1000 }) + reply(2, 'claude-opus-5-6', { output_tokens: 1000 });
+  fs.writeFileSync(path.join(dir, 'origineel.jsonl'), line({ cwd: '/werk/p' }) + shared + reply(3, 'claude-opus-5-6', { output_tokens: 10 }));
+  const alone = await projectUsage(Date.now() - 86400e3);
+  assert.strictEqual(alone.total, 2010);
+  // De vertakking begint met dezelfde antwoorden en gaat daarna zelf verder.
+  const branch = path.join(dir, 'vertakking.jsonl');
+  fs.writeFileSync(branch, line({ cwd: '/werk/p' }) + shared + reply(4, 'claude-opus-5-6', { output_tokens: 5 }));
+  for (let i = 0; i < 2; i++) { // de tweede keer komt uit het geheugen
+    const r = await projectUsage(Date.now() - 86400e3);
+    assert.strictEqual(r.total, 2015);
+    assert.strictEqual(r.projects[0].messages, 4);
+    assert.ok(Math.abs(r.cost - 2015 * 20 / 1e6) < 1e-9);
+  }
+  // Origineel weg: de kopie telt dan gewoon volledig.
+  fs.rmSync(path.join(dir, 'origineel.jsonl'));
+  assert.strictEqual((await projectUsage(Date.now() - 86400e3)).total, 2005);
+});
+
+test('antwoorden zonder ID worden allemaal geteld', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cuw-p-'));
+  process.env.CLAUDE_CONFIG_DIR = base;
+  const dir = path.join(base, 'projects', 'p');
+  fs.mkdirSync(dir, { recursive: true });
+  const noId = line({ type: 'assistant', timestamp: new Date().toISOString(), message: { model: 'claude-sonnet-5-6', usage: { output_tokens: 7 } } });
+  fs.writeFileSync(path.join(dir, 'a.jsonl'), noId + noId);
+  fs.writeFileSync(path.join(dir, 'b.jsonl'), noId);
+  assert.strictEqual((await projectUsage(Date.now() - 86400e3)).total, 21);
+});
+
+test('meldt modellen zonder eigen prijs', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'cuw-p-'));
+  process.env.CLAUDE_CONFIG_DIR = base;
+  const dir = path.join(base, 'projects', 'p');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 's.jsonl'),
+    reply(1, 'claude-opus-5-6', { output_tokens: 1 }) + reply(2, 'claude-opus-9', { output_tokens: 20 }) +
+      reply(3, 'claude-nova-6', { output_tokens: 300 }) + reply(4, '<synthetic>', { output_tokens: 0 })
+  );
+  const r = await projectUsage(Date.now() - 86400e3);
+  assert.match(r.priceNote, /Geen prijs bekend voor claude-nova-6: dat telt als \$0/);
+  assert.match(r.priceNote, /Nog geen eigen prijs voor claude-opus-9:/);
+  assert.doesNotMatch(r.priceNote, /synthetic|opus-5-6/);
+  fs.writeFileSync(path.join(dir, 's.jsonl'), reply(1, 'claude-opus-5-6', { output_tokens: 1 }));
+  assert.strictEqual((await projectUsage(Date.now() - 86400e3)).priceNote, null);
 });
