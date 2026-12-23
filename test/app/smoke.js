@@ -6,7 +6,7 @@
 //
 // Gebruikt een tijdelijke map voor instellingen en logboeken: je eigen widget merkt er niets van.
 
-const { app, BrowserWindow, clipboard, dialog, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, session, shell } = require('electron');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -55,6 +55,11 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('render-process-gone', (_ev, d) => complaints.push(`venster gestopt: ${d.reason}`));
 });
 setTimeout(() => { check(`klaar binnen ${LIMIT_MS / 1000} s`, false); finish(); }, LIMIT_MS);
+
+// Vóór main.js: het ophalen van een woordenboek (bij Google) begint meteen bij het eerste venster.
+app.whenReady().then(() => {
+  session.defaultSession.on('spellcheck-dictionary-download-begin', (_e, lang) => complaints.push(`haalt een woordenboek op (${lang})`));
+});
 
 require('../../main.js');
 
