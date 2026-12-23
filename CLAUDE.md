@@ -26,15 +26,24 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   (`usage.speed`), zoeken op het web.
 - `lib/safefile.js`: `widget.json` en het opschonen van `limietverloop.jsonl` via een tijdelijk bestand
   plus hernoemen. Instellingen onleesbaar: standaard gebruiken, loggen, en `hookOffered` aan laten.
-- `main.js`: venster (pil ↔ paneel), systeemvak/menubalk, sneltoets Ctrl/⌘+Alt+U, thema, polling
+- Opbouw: `main.js` start de app en knoopt de onderdelen aan elkaar. Alles met Electron staat in `main/`:
+  `context` (instellingen, laatste stand, bestanden, foutenlogboek), `window`, `move` (slepen), `tray`,
+  `notify`, `measure` (ophalen en verwerken), `update`, `claude` (Claude-app, hook, inloggen), `settings`,
+  `export`, `ipc`. Ze verwijzen maar één kant op (context ← window ← tray/measure ← settings ← ipc); wat
+  terug moet, geeft `main.js` mee (`setHooks`, `registerMove`, `createTray`). Rekenwerk zonder Electron
+  staat in `lib/` en is getest: `geometry` (maten, vastklikken, hoek slepen), `settings` (laden, bewaren,
+  regels per instelling), `demo`, `format` (teksten, resttijd, weektempo; ook als `<script>` in de
+  renderer, dan `window.Format`). Nieuw bestand buiten de bestaande mappen: ook in `package.json` →
+  `build.files`, anders start de geïnstalleerde app niet (`test/package.test.js` controleert dat).
+- Hoofdproces: venster (pil ↔ paneel), systeemvak/menubalk, sneltoets Ctrl/⌘+Alt+U, thema, polling
   (zichtbaar elke 3 min, verborgen elke 5 min als meldingen aan staan; 10 min na een 429, langer als
   `retry-after` dat vraagt, hooguit een uur; de pauze geldt ook voor zelf klikken, tonen en ontwaken). De regels
   voor wanneer er opgehaald wordt staan in `lib/refresher.js` (`createRefresher`, getest met een
-  nepklok in `test/refresher.test.js`); `main.js` geeft alleen ophalen, verwerken en zichtbaarheid
+  nepklok in `test/refresher.test.js`); `main/measure.js` geeft alleen ophalen, verwerken en zichtbaarheid
   mee. Nooit twee verzoeken tegelijk, anders vernieuwen ze allebei het token; één meting duurt
   hooguit 3 min (`withTimeLimit`), zodat er nooit een meting blijft hangen. Na een tijdelijke fout
   (netwerk, sleutelhanger, inloggen, time-out) na 1 min opnieuw. Logica liever in `lib/` (te testen)
-  dan in `main.js` (Electron, geen tests). `powerMonitor` `resume`/`unlock-screen`:
+  dan in `main/` (Electron, alleen de rooktest). `powerMonitor` `resume`/`unlock-screen`:
   na 8 s verversen en `invalidate()`. App Nap (macOS remt timers van een verborgen app): niet
   uitzetten, want `powerSaveBlocker` houdt ook de slaapstand tegen (batterij); `LSAppNapIsDisabled`
   staat niet in Apple's documentatie. In plaats daarvan `refreshIfStale` (ouder dan 2 min, niet
@@ -53,19 +62,22 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   schaalt in verhouding, bij het paneel volgt de hoek de muis (breedte → schaal, hoogte → panelHeight).
   `config.idleFade` (off/light/strong): de pil vervaagt zonder muis erop; alleen CSS
   (`body[data-fade]`, `--fade`), main stuurt `fade` naar de renderer.
-- `renderer/`: interface. Tabbladen Limieten, Verloop (SVG-grafieken, zonder bibliotheek), Mappen
+- `renderer/`: interface, gewone scripts na elkaar (volgorde in `index.html`; ze delen hun namen, dus een
+  naam op het hoogste niveau mag maar één keer voorkomen): `common` (hulpjes, laatste stand), `limits` (ook
+  de pil), `projects`, `tips`, `charts` + `trend`, `settings`, `panel` (tabbladen, in-/uitklappen, slepen),
+  `app` (knoppen, thema, start; als laatste). Tabbladen Limieten, Verloop (SVG-grafieken, zonder bibliotheek), Mappen
   (alleen als er 30 dagen lokale data is), Tips. Grafiekkleuren: `--s1`..`--s4` + `--s-other`,
   gevalideerd palet (dataviz-skill), aparte stappen voor licht en donker.
 - Inloggen: bij een inlogfout (`expired`, `login-needed`, `forbidden`, `no-credentials`) toont het
   paneel een knop *Inloggen*. Het script staat in `lib/login.js` (getest): `inloggen.command` (Mac,
-  `main.js` opent het met `open -a Terminal`) of `inloggen.cmd` (Windows, CRLF, alleen ASCII,
+  `main/claude.js` opent het met `open -a Terminal`) of `inloggen.cmd` (Windows, CRLF, alleen ASCII,
   `shell.openPath`) in userData, met `claude auth login --claudeai`; daarna na 30 s opnieuw ophalen
   (`refresher.refreshIn`).
 - `lib/errorlog.js`: foutenlogboek `foutenlogboek.txt` in userData (leesbare tekst, hooguit 400
   regels, uitleg met `#` bovenaan). `scrub` poetst tokens weg (`sk-ant-…`, `Bearer …`, reeksen van
   40+ tekens zonder `/`). `createFailureTracker`: alleen de eerste fout, een andere fout, elk uur
   "nog steeds" en "hersteld". `fetchUsage({ log })` meldt tokengebeurtenissen (vernieuwd, niet op
-  te slaan, alsnog opgeslagen, geweigerd). `main.js` logt ook start, slaapstand/ontwaken, de knop
+  te slaan, alsnog opgeslagen, geweigerd). Het hoofdproces logt ook start, slaapstand/ontwaken, de knop
   Inloggen, `uncaughtException`/`unhandledRejection` en een vastgelopen of gecrasht venster
   (`render-process-gone`: opnieuw laden, hooguit 3 keer per 10 min, `createReloadLimiter`). Openen: knop `#pill-log`
   op de pil (zichtbaar bij aanwijzen; bij een fout altijd, rood: vervangt het oude
@@ -78,7 +90,7 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
   `productUsage`: percentages en aandelen zijn afgerond en schommelen dus; alleen tellen wat boven de
   hoogste stand van die week uitkomt (elke stijging optellen gaf tot 40% te veel). Een nieuwe week
   herkennen aan `wr`, bij oude regels aan een daling.
-- `lib/alerts.js`: regels voor meldingen (pure functie, getest); `main.js` toont ze en onthoudt wat
+- `lib/alerts.js`: regels voor meldingen (pure functie, getest); `main/notify.js` toont ze en onthoudt wat
   al gemeld is (`config.notified`, sleutel `soort@ms`). Van de drempels 80/90 alleen de hoogste.
   Soort `model`: zelfde drempels voor de aparte weeklimieten per model (`usage.models`, bijv. Fable), plus
   "gereset" vanaf 80% (niet samen met de gewone weekreset). Let op: `resets_at` van de API verschuift
@@ -108,7 +120,7 @@ Alles wat de gebruiker ziet is Nederlands; code-identifiers Engels; commentaar N
 - `lib/trayicon.js`: stand buiten de widget (`config.trayStatus`: both/fiveHour/sevenDay/off).
   macOS: `tray.setTitle` in de menubalk; Windows/Linux: ringicoon als PNG (eigen encoder, geen
   pakketten) op 16–32 px. Staat het aan, dan wordt ook verborgen elke 5 min opgehaald.
-- Instellingen: `SETTERS` in `main.js` + scherm `data-view="settings"` in de renderer; het
+- Instellingen: `SETTERS` in `main/settings.js` + scherm `data-view="settings"` in de renderer; het
   systeemvakmenu biedt dezelfde opties. Sneltoets: `config.shortcut` (Electron-accelerator of
   `'none'`), opnemen in de renderer, omzetten in `lib/shortcut.js`. Stille uren: `config.quietHours`
   (`lib/alerts.js` `inQuietHours`); tijdens stille uren wordt niets als gemeld onthouden.
